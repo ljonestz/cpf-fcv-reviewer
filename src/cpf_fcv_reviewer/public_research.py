@@ -324,6 +324,68 @@ _INSTITUTIONAL_PUBLISHER_HOSTS = {
         ("africacenter.org",),
         "Africa Center for Strategic Studies",
     ),
+    "afrobarometer": (("afrobarometer.org",), "Afrobarometer"),
+    "acaps": (("acaps.org",), "ACAPS"),
+    "fews net": (("fews.net",), "FEWS NET"),
+    "idmc": (("internal-displacement.org",), "IDMC"),
+    "internal displacement monitoring centre": (("internal-displacement.org",), "IDMC"),
+    "fao": (("fao.org",), "FAO"),
+    "ilo": (("ilo.org",), "ILO"),
+    "ohchr": (("ohchr.org",), "OHCHR"),
+    "unesco": (("unesco.org",), "UNESCO"),
+    "unfpa": (("unfpa.org",), "UNFPA"),
+    "un habitat": (("unhabitat.org",), "UN-Habitat"),
+    "ipc": (("ipcinfo.org",), "IPC"),
+    "african union": (("au.int",), "African Union"),
+    "ecowas": (("ecowas.int",), "ECOWAS"),
+    "european union": (("europa.eu",), "European Union"),
+    "igad": (("igad.int",), "IGAD"),
+    "sadc": (("sadc.int",), "SADC"),
+    "oas": (("oas.org",), "OAS"),
+    "ifrc": (("ifrc.org",), "IFRC"),
+    "msf": (("msf.org",), "MSF"),
+    "medecins sans frontieres": (("msf.org",), "MSF"),
+    "the new humanitarian": (("thenewhumanitarian.org",), "The New Humanitarian"),
+    "chatham house": (("chathamhouse.org",), "Chatham House"),
+    "usip": (("usip.org",), "USIP"),
+    "united states institute of peace": (("usip.org",), "USIP"),
+    "sipri": (("sipri.org",), "SIPRI"),
+    "odi": (("odi.org",), "ODI"),
+    "brookings": (("brookings.edu",), "Brookings"),
+    "csis": (("csis.org",), "CSIS"),
+    "iiss": (("iiss.org",), "IISS"),
+    "carnegie endowment": (("carnegieendowment.org",), "Carnegie Endowment"),
+    "bti": (("bti-project.org", "bertelsmann-stiftung.de"), "BTI"),
+    "freedom house": (("freedomhouse.org",), "Freedom House"),
+    "transparency international": (("transparency.org",), "Transparency International"),
+    "international idea": (("idea.int",), "International IDEA"),
+    "clingendael": (("clingendael.org",), "Clingendael"),
+    "saferworld": (("saferworld-global.org", "saferworld.org.uk"), "Saferworld"),
+    "interpeace": (("interpeace.org",), "Interpeace"),
+    "prio": (("prio.org",), "PRIO"),
+    "center for global development": (("cgdev.org",), "Center for Global Development"),
+    "global initiative": (("globalinitiative.net",), "Global Initiative"),
+    "insight crime": (("insightcrime.org",), "InSight Crime"),
+    "global r2p": (("globalr2p.org",), "Global Centre for R2P"),
+    "afp": (("afp.com",), "AFP"),
+    "al jazeera": (("aljazeera.com",), "Al Jazeera"),
+    "france 24": (("france24.com",), "France 24"),
+    "dw": (("dw.com",), "Deutsche Welle"),
+    "deutsche welle": (("dw.com",), "Deutsche Welle"),
+    "the guardian": (("theguardian.com",), "The Guardian"),
+    "financial times": (("ft.com",), "Financial Times"),
+    "new york times": (("nytimes.com",), "The New York Times"),
+    "washington post": (("washingtonpost.com",), "The Washington Post"),
+    "the economist": (("economist.com",), "The Economist"),
+    "bloomberg": (("bloomberg.com",), "Bloomberg"),
+    "allafrica": (("allafrica.com",), "allAfrica"),
+    "rfi": (("rfi.fr",), "RFI"),
+    "le monde": (("lemonde.fr",), "Le Monde"),
+    "el pais": (("elpais.com",), "El Pais"),
+    "africanews": (("africanews.com",), "Africanews"),
+    "devex": (("devex.com",), "Devex"),
+    "cnn": (("cnn.com",), "CNN"),
+    "npr": (("npr.org",), "NPR"),
 }
 # The full publisher map below remains the broader validation allowlist.
 
@@ -342,13 +404,26 @@ _DISALLOWED_SOURCE_MARKERS = (
 )
 
 _SOCIAL_MEDIA_HOSTS = {
+    "blogspot.com",
     "facebook.com",
+    "fb.com",
     "instagram.com",
     "linkedin.com",
+    "medium.com",
+    "pinterest.com",
+    "quora.com",
     "reddit.com",
+    "substack.com",
+    "t.me",
+    "telegram.org",
+    "threads.net",
     "tiktok.com",
-    "x.com",
+    "tumblr.com",
     "twitter.com",
+    "vk.com",
+    "wordpress.com",
+    "x.com",
+    "youtu.be",
     "youtube.com",
 }
 
@@ -473,8 +548,26 @@ def _is_social_media_url(url: str | None) -> bool:
     if not hostname:
         return False
     normalized_hostname = hostname.rstrip(".").casefold()
-    return normalized_hostname in _SOCIAL_MEDIA_HOSTS or any(
-        normalized_hostname.endswith(f".{host}") for host in _SOCIAL_MEDIA_HOSTS
+    labels = normalized_hostname.split(".")
+    return (
+        normalized_hostname in _SOCIAL_MEDIA_HOSTS
+        or any(normalized_hostname.endswith(f".{host}") for host in _SOCIAL_MEDIA_HOSTS)
+        or "blogspot" in labels[:-1]
+    )
+
+
+def is_standard_trusted_host(url: str | None) -> bool:
+    """Return True when url belongs to the standard institutional/news/academic/gov list."""
+    if not url:
+        return False
+    if _publisher_for_source_url(url) is not None:
+        return True
+    hostname = _hostname(url)
+    if not hostname:
+        return False
+    return bool(
+        re.search(r"\.(?:gov|gouv|go|gob|gv)(?:\.[a-z]{2})?$", hostname)
+        or re.search(r"\.(?:edu(?:\.[a-z]{2})?|ac\.[a-z]{2})$", hostname)
     )
 
 

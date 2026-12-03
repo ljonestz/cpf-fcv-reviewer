@@ -2927,7 +2927,7 @@ def test_broad_discovery_prioritizes_approved_sources_before_normalization_limit
     assert len(artifact.sources) <= public_research.MAX_RETAINED_SOURCES
 
 
-@pytest.mark.parametrize("host", ["news.mongabay.com", "bti-project.org", "nation.africa"])
+@pytest.mark.parametrize("host", ["news.mongabay.com", "thecontinent.org", "nation.africa"])
 def test_model_assessed_source_outside_catalogue_retains_grounded_evidence(host):
     quote = "Local councils in Guinea are appointed by the ruling authorities."
     source = public_research.ResearchSource(

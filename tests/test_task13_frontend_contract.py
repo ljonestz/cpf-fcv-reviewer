@@ -39,7 +39,7 @@ def test_correction_handler_switches_to_child_run_and_watches_it():
     javascript = JS.read_text(encoding="utf-8")
 
     assert "assessmentId = child.assessment_id" in javascript
-    assert 'sessionStorage.setItem("cpf_fcv_assessment_id", assessmentId)' in javascript
+    assert "sessionStorage.setItem(assessmentStorageKey, assessmentId)" in javascript
     assert "watchEvents(child.event_url, child.result_url, operation)" in javascript
 
 
@@ -105,7 +105,7 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
           setAttribute(name, value) { this.attributes[name] = String(value); },
           replaceChildren(...v) { this.children = v; }, reset() {}, focus() { this.focused = true; }, click() { return Promise.all((this.handlers.click || []).map(fn => fn())); },
           trigger(type) { return Promise.all((this.handlers[type] || []).map(fn => fn({preventDefault(){}}))); } }; }
-        for (const id of ["#review-form", "#landing-view", "#landing-notice", "#review-workspace", "#progress", "#results", "#corrections", "#actions", "#return-to-intake", "#cpf", "#country", "#country-detection", "#primary-upload", "#detail-level", "#submit-review", "#submit-correction", "#correction-text", "#export-docx", "#reset-review", "#process-dialog", "#open-process-dialog", "#close-process-dialog"]) nodes[id] = node();
+        for (const id of ["#review-form", "#landing-view", "#landing-notice", "#review-workspace", "#progress", "#results", "#corrections", "#actions", "#return-to-intake", "#cpf", "#country", "#country-detection", "#primary-upload", "#detail-level", "#submit-review", "#assistant-form", "#assistant-mode", "#assistant-input", "#assistant-send", "#export-docx", "#reset-review", "#process-dialog", "#open-process-dialog", "#close-process-dialog"]) nodes[id] = node();
         nodes["#cpf"].files = [{}]; nodes["#country"].value = "Chad";
         const findElementById = (root, id) => {
           if (!root || typeof root !== "object") return null;
@@ -171,14 +171,10 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
           }
           return null;
         };
-        const summaryLink = findByHref(nodes["#results"], "#cpf-priority-area-1");
-        if (!summaryLink) throw Error("revision summary did not link to its priority area");
         if (findByHref(nodes["#results"], "#results / delivery#1")) throw Error("raw model ID was used as a fragment");
         const prioritySection = findById(nodes["#results"], "cpf-priority-area-1");
-        if (!prioritySection) throw Error("revision summary target was not rendered");
+        if (!prioritySection) throw Error("priority area target was not rendered");
         if (prioritySection.tabIndex !== -1) throw Error("priority area was not keyboard-focusable");
-        await summaryLink.click();
-        if (!prioritySection.focused) throw Error("summary link did not focus its priority area");
         const collectText = (root) => [
           root && typeof root.textContent === "string" ? root.textContent : "",
           ...(root?.children || []).flatMap(collectText),
@@ -186,7 +182,6 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
         const renderedText = collectText(nodes["#results"]);
         for (const visibleText of [
           "The draft has a sound foundation.",
-          "Clarify the delivery pathway.",
           "Delivery pathway",
           "The pathway is not yet explicit.",
           "Readers cannot follow implementation logic.",
@@ -194,7 +189,7 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
           "CPF.docx | page 4 | Results",
           "QER comment 3",
           "The RRA was not supplied.",
-          "Basis and important limitations",
+          "Basis and limitations",
           "CPF.docx | page 4 | Results",
         ]) {
           if (!renderedText.includes(visibleText)) throw Error(`result omitted ${visibleText}`);
@@ -205,14 +200,13 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
         hooks.watchEvents("empty", "empty-result"); const emptySource = FakeSource.all[1]; await emptySource.emit("run_complete");
         const emptyText = collectText(nodes["#results"]);
         for (const emptyState of [
-          "No revision summary was returned for this review.",
           "No priority areas were returned for this review.",
         ]) {
           if (!emptyText.includes(emptyState)) throw Error(`empty result omitted ${emptyState}`);
         }
         const findByTag = (root, tagName) => {
           if (!root || typeof root !== "object") return null;
-          if (root.tagName === tagName) return root;
+          if (root.tagName === tagName && root.className === "fr-measure-list") return root;
           for (const child of root.children || []) {
             const match = findByTag(child, tagName);
             if (match) return match;
@@ -223,16 +217,17 @@ def test_event_lifecycle_handles_result_retry_stale_stream_errors_and_double_cli
         hooks.watchEvents("old", "old-result"); const old = FakeSource.all[2]; hooks.watchEvents("new", "new-result"); const newer = FakeSource.all[3]; await old.emit("run_failed", JSON.stringify({error:"review_failed"}));
         if (hooks.getActiveSource() !== newer) throw Error("stale stream mutated active stream");
         newer.error(); newer.error(); if (nodes["#return-to-intake"].hidden) throw Error("transport failure was not recoverable");
-        hooks.setAssessmentId("parent"); nodes["#correction-text"].value = "context"; let resolvePost; calls = 0;
+        hooks.setAssessmentId("parent"); nodes["#assistant-input"].value = "context"; nodes["#assistant-send"].disabled = false; let resolvePost; calls = 0;
         global.fetch = () => { calls++; if (calls === 1) return new Promise(resolve => { resolvePost = resolve; }); return Promise.resolve({ok:true}); };
-        const first = nodes["#submit-correction"].click(); const second = nodes["#submit-correction"].click();
-        if (calls !== 1 || !nodes["#submit-correction"].disabled) throw Error("correction was not locked");
+        const first = hooks.updateAssessment("context"); const second = nodes["#assistant-form"].trigger("submit");
+        await Promise.resolve();
+        if (calls !== 1 || !nodes["#assistant-send"].disabled) throw Error("correction was not locked");
         const reset = nodes["#reset-review"].click(); resolvePost({ok:true, json:async()=>({assessment_id:"late", event_url:"late", result_url:"late"})});
         await Promise.all([first, second, reset]);
         if (stored || FakeSource.all.length !== 4) throw Error("late correction resurrected review state");
-        hooks.setAssessmentId("old"); nodes["#correction-text"].value = "blocked"; let resolveDelete; calls = 0;
+        hooks.setAssessmentId("old"); nodes["#assistant-input"].value = "blocked"; let resolveDelete; calls = 0;
         global.fetch = () => { calls++; if (calls === 1) return new Promise(resolve => { resolveDelete = resolve; }); return Promise.resolve({ok:true, json:async()=>({assessment_id:"new", event_url:"new", result_url:"new-result"})}); };
-        const pendingReset = nodes["#reset-review"].click(); await nodes["#submit-correction"].click();
+        const pendingReset = nodes["#reset-review"].click(); await nodes["#assistant-form"].trigger("submit");
         if (calls !== 1 || FakeSource.all.length !== 4 || stored) throw Error("correction ran during pending reset");
         nodes["#country"].value = "Chad"; nodes["#cpf"].files = [{}]; nodes["#submit-review"].disabled = false;
         await nodes["#review-form"].trigger("submit"); const current = FakeSource.all[4];
@@ -614,7 +609,7 @@ def test_task6_result_rendering_uses_human_assessment_labels_and_truthful_empty_
           }
           if (countTag(nodes["#results"], "section") < 2) throw Error("assessment sections were not rendered");
           if (countTag(nodes["#results"], "dl") < 2) throw Error("assessment definition lists were not rendered");
-          if ((collectText(nodes["#results"]).match(/Basis and important limitations/g) || []).length !== 1) throw Error("basis disclosure count was not exactly one");
+          if ((collectText(nodes["#results"]).match(/Basis and limitations/g) || []).length !== 1) throw Error("basis disclosure count was not exactly one");
 
           hooks.watchEvents("limited", "limited-result");
           await FakeSource.all[1].emit("run_complete");

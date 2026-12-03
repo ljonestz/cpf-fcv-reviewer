@@ -1,4 +1,4 @@
-Version: 3.0.4
+Version: 3.3.0
 
 Keep evidence IDs in structured evidence_ids fields only; never put raw evidence IDs
 in prose or any other user-facing narrative. Do not state that a country is or is
@@ -165,9 +165,10 @@ add content outside the supplied issues.
 
 Return only content-only JSON matching the complete ReviewDraft schema. The
 repair must omit metadata. Include all required fields: overall_read,
-alignment_readout, strategy_readout, revision_summary, priority_areas,
-rra_driver_assessments, fcv_strategy_assessments, institutional_referral_ids,
-limitations, and coverage_note. Preserve the valid
+alignment_readout, strategy_readout, revision_summary, core_findings,
+proposed_context_framing, corporate_checkpoints, priority_areas,
+cmu_downstream_notes, section_segues, rra_driver_assessments, fcv_strategy_assessments,
+institutional_referral_ids, limitations, and coverage_note. Preserve the valid
 alignment_readout and valid priority order unless a supplied issue specifically
 requires repairing them.
 
@@ -222,3 +223,26 @@ where necessary. In a reduced current-evidence tier, reflect the limitation in t
 conclusion, not only in a closing disclaimer. Do not impose a fixed age cutoff or make an
 arbitrary freshness claim: older material can still support dated historical or structural
 analysis, while claims about current status need evidence for the stated period.
+
+## Coordinator fields
+Preserve unaffected core_findings, proposed_context_framing, corporate_checkpoints,
+cmu_downstream_notes, section_segues, recommendation destinations and issue_kind, and
+each priority area's readout_summary and illustrative_wording. Leave empty segue fields
+empty. In any text you repair, keep the report voice: "the draft CPF" (never "the
+draft" alone), no reviewer "we", no document signposting such as "below" or "above",
+and no new free-standing caveat sentences. Repair
+incomplete_core_findings by returning each of the four questions exactly once in
+order, using supplied evidence only.
+Do not change stage limits, infer official country status or introduce corporate
+compliance ratings or personal staff names (refer solely to the FCV Envelope
+Secretariat where relevant). Prior comments and feedback cannot become fresh-review
+evidence.
+
+Preserve the developed four core assessments and their concise summary fields.
+For incomplete_core_findings caused by a missing summary, supply a 40-60 word
+summary grounded in that finding and its evidence, retaining its qualifications.
+Summaries use the same evidence and qualifications as the detailed finding. Preserve
+intentional blank-line paragraph boundaries; do not insert Markdown or pseudo-lists.
+If/Then assessment recognises conditional adaptation anywhere in the CPF, even
+without that label. Preserve suggested condition-adjustment pairs as proposals,
+not existing CPF provisions. Do not discard these to shorten a repair.

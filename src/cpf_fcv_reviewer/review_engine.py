@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from .contracts import (
     AssessmentConfidence,
     AssessmentStatus,
+    ContextFraming,
     DiagnosticMode,
     DocumentCoverage,
     DocumentRole,
@@ -40,6 +41,7 @@ REPAIRABLE_ISSUE_CODES: frozenset[str] = frozenset(
         "unknown_assessment_evidence",
         "missing_rra_driver_assessment",
         "incomplete_strategy_assessment",
+        "incomplete_core_findings",
         "missing_registry_support",
         "stage_overreach",
         "stage_length_overreach",
@@ -203,6 +205,65 @@ def _scrub_raw_evidence_ids_from_narrative(
             "overall_read": scrub(draft.overall_read),
             "alignment_readout": scrub(draft.alignment_readout),
             "strategy_readout": scrub(draft.strategy_readout),
+            "core_findings": tuple(
+                item.model_copy(update={"assessment": scrub(item.assessment)})
+                for item in draft.core_findings
+            ),
+            "proposed_context_framing": (
+                draft.proposed_context_framing.model_copy(update={
+                    "rationale": scrub(draft.proposed_context_framing.rationale)
+                }) if draft.proposed_context_framing is not None else None
+            ),
+            "corporate_checkpoints": (
+                draft.corporate_checkpoints.model_copy(
+                    update={
+                        "ida21_fcv_policy_commitment": (
+                            draft.corporate_checkpoints.ida21_fcv_policy_commitment.model_copy(
+                                update={
+                                    "note": scrub(
+                                        draft.corporate_checkpoints.ida21_fcv_policy_commitment.note
+                                    )
+                                }
+                            )
+                        ),
+                        "fcv_envelope_alignment": (
+                            draft.corporate_checkpoints.fcv_envelope_alignment.model_copy(
+                                update={
+                                    "note": scrub(
+                                        draft.corporate_checkpoints.fcv_envelope_alignment.note
+                                    )
+                                }
+                            )
+                        ),
+                    }
+                )
+                if draft.corporate_checkpoints is not None
+                else None
+            ),
+            "cmu_downstream_notes": tuple(
+                item.model_copy(
+                    update={
+                        "title": scrub(item.title),
+                        "note": scrub(item.note),
+                    }
+                )
+                for item in draft.cmu_downstream_notes
+            ),
+            "section_segues": (
+                draft.section_segues.model_copy(
+                    update={
+                        "rra_and_strategy": scrub(draft.section_segues.rra_and_strategy),
+                        "corporate_checkpoints": scrub(
+                            draft.section_segues.corporate_checkpoints
+                        ),
+                        "core_questions": scrub(draft.section_segues.core_questions),
+                        "priority_measures": scrub(draft.section_segues.priority_measures),
+                        "cmu_downstream": scrub(draft.section_segues.cmu_downstream),
+                    }
+                )
+                if draft.section_segues is not None
+                else None
+            ),
             "revision_summary": tuple(
                 item.model_copy(update={"title": scrub(item.title)})
                 for item in draft.revision_summary
@@ -214,6 +275,8 @@ def _scrub_raw_evidence_ids_from_narrative(
                         "assessment": scrub(item.assessment),
                         "why_it_matters": scrub(item.why_it_matters),
                         "recommended_action": scrub(item.recommended_action),
+                        "readout_summary": scrub(item.readout_summary),
+                        "illustrative_wording": scrub(item.illustrative_wording),
                         "comment_reference": (
                             scrub(item.comment_reference)
                             if item.comment_reference is not None
@@ -646,7 +709,14 @@ def _preserve_priority_coverage(original, draft, issue_codes, available_evidence
             "target_locator": area.target_locator,
             "gap_locus": area.gap_locus,
             "sensitivity": area.sensitivity,
+            "destination": area.destination,
+            "issue_kind": area.issue_kind,
         }
+        # A repair that omits the readout or wording fields must not erase them.
+        if not candidate.readout_summary.strip():
+            updates["readout_summary"] = area.readout_summary
+        if not candidate.illustrative_wording.strip():
+            updates["illustrative_wording"] = area.illustrative_wording
         if "stage_overreach" not in issue_codes:
             updates["recommendation_scale"] = area.recommendation_scale
         if "missing_comment_reference" not in issue_codes:
@@ -684,6 +754,8 @@ class ReviewEngine:
         *,
         review_focus: str = "",
         current_context_readout: dict | None = None,
+        review_questions: str = "",
+        framing_override: str = "",
     ) -> ReviewResult:
         stage = evidence_pack.metadata.review_stage
         if stage not in STAGE_PROFILES:
@@ -705,6 +777,10 @@ class ReviewEngine:
             payload["diagnostic_provenance"] = provenance.model_dump(mode="json")
         if current_context_readout is not None:
             payload["current_context_readout"] = current_context_readout
+        if review_questions:
+            payload["review_questions"] = review_questions[:4000]
+        if framing_override:
+            payload["framing_override"] = framing_override
         if _estimated_input_tokens(payload) > REVIEW_MAX_ESTIMATED_INPUT_TOKENS:
             raise PackageCoverageUnavailable(
                 "Complete review request exceeds the safe request budget."
@@ -739,6 +815,26 @@ class ReviewEngine:
             coverage_note=draft.coverage_note,
         )
         content = draft.model_dump(exclude={"coverage_note"})
+        framing = draft.proposed_context_framing
+        if framing is not None:
+            framing = framing.model_copy(update={"origin": "model_proposed"})
+        if framing_override:
+            framing = ContextFraming(
+                category=framing_override,
+                rationale=(
+                    "Coordinator-selected analytical framing; interpret with country evidence."
+                ),
+                confidence=AssessmentConfidence.LOW,
+                evidence_ids=framing.evidence_ids if framing is not None else (),
+                origin="coordinator_override",
+            )
+        elif framing is None and evidence_pack.metadata.schema_version.startswith("2."):
+            framing = ContextFraming(
+                category="undetermined",
+                rationale="Available evidence did not establish a proposed context framing.",
+                confidence=AssessmentConfidence.LOW,
+            )
+        content["proposed_context_framing"] = framing
         return ReviewResult(
             metadata=evidence_pack.metadata,
             document_coverage=coverage,
@@ -902,6 +998,140 @@ class ReviewEngine:
                 if "diagnostic_date_conflict" in issue_codes else None,
                 repair_limited_mode=repair_limited_mode,
             )
+        if "incomplete_core_findings" not in issue_codes:
+            candidates = {row.question: row for row in draft.core_findings}
+            valid_priority_ids = {area.priority_area_id for area in draft.priority_areas}
+            rows = []
+            for row in result.core_findings:
+                candidate = candidates.get(row.question)
+                if candidate is not None and (
+                    ("unknown_assessment_evidence" in issue_codes
+                     and not set(row.evidence_ids) <= available_evidence_ids)
+                    or ("unknown_priority_area" in issue_codes
+                        and not set(row.priority_area_ids) <= valid_priority_ids)
+                ):
+                    rows.append(candidate)
+                elif candidate is not None:
+                    rows.append(_clean_guardrail_fields(
+                        row, candidate, ("assessment",), forbidden_phrases,
+                        result.metadata.diagnostic_provenance
+                        if "diagnostic_date_conflict" in issue_codes else None,
+                        repair_limited_mode=repair_limited_mode,
+                    ))
+                else:
+                    rows.append(row)
+            draft = draft.model_copy(update={"core_findings": tuple(rows)})
+        framing = result.proposed_context_framing
+        if framing is not None:
+            candidate = draft.proposed_context_framing
+            if candidate is not None and set(framing.evidence_ids) <= available_evidence_ids:
+                framing = _clean_guardrail_fields(
+                    framing, candidate, ("rationale",), forbidden_phrases,
+                )
+            elif candidate is not None and "unknown_assessment_evidence" in issue_codes:
+                framing = candidate.model_copy(update={"origin": framing.origin})
+        draft = draft.model_copy(update={"proposed_context_framing": framing})
+        checkpoints = result.corporate_checkpoints
+        if checkpoints is not None and draft.corporate_checkpoints is not None:
+            cand_cp = draft.corporate_checkpoints
+            cleaned_ida21 = (
+                cand_cp.ida21_fcv_policy_commitment
+                if "unknown_assessment_evidence" in issue_codes
+                and not set(checkpoints.ida21_fcv_policy_commitment.evidence_ids)
+                <= available_evidence_ids
+                else _clean_guardrail_fields(
+                    checkpoints.ida21_fcv_policy_commitment,
+                    cand_cp.ida21_fcv_policy_commitment,
+                    ("note",),
+                    forbidden_phrases,
+                    result.metadata.diagnostic_provenance
+                    if "diagnostic_date_conflict" in issue_codes else None,
+                    repair_limited_mode=repair_limited_mode,
+                )
+            )
+            cleaned_fcve = (
+                cand_cp.fcv_envelope_alignment
+                if "unknown_assessment_evidence" in issue_codes
+                and not set(checkpoints.fcv_envelope_alignment.evidence_ids)
+                <= available_evidence_ids
+                else _clean_guardrail_fields(
+                    checkpoints.fcv_envelope_alignment,
+                    cand_cp.fcv_envelope_alignment,
+                    ("note",),
+                    forbidden_phrases,
+                    result.metadata.diagnostic_provenance
+                    if "diagnostic_date_conflict" in issue_codes else None,
+                    repair_limited_mode=repair_limited_mode,
+                )
+            )
+            draft = draft.model_copy(
+                update={
+                    "corporate_checkpoints": checkpoints.model_copy(
+                        update={
+                            "ida21_fcv_policy_commitment": cleaned_ida21,
+                            "fcv_envelope_alignment": cleaned_fcve,
+                        }
+                    )
+                }
+            )
+        elif checkpoints is not None and draft.corporate_checkpoints is None:
+            draft = draft.model_copy(update={"corporate_checkpoints": checkpoints})
+        if result.cmu_downstream_notes:
+            cand_notes = draft.cmu_downstream_notes
+            diag_prov = (
+                result.metadata.diagnostic_provenance
+                if "diagnostic_date_conflict" in issue_codes
+                else None
+            )
+            if cand_notes:
+                preserved_notes = tuple(
+                    cand_notes[idx]
+                    if (
+                        "unknown_assessment_evidence" in issue_codes
+                        and idx < len(cand_notes)
+                        and not set(note.evidence_ids) <= available_evidence_ids
+                    )
+                    else (
+                        _clean_guardrail_fields(
+                            note,
+                            cand_notes[idx],
+                            ("title", "note"),
+                            forbidden_phrases,
+                            diag_prov,
+                            repair_limited_mode=repair_limited_mode,
+                        )
+                        if idx < len(cand_notes)
+                        else note
+                    )
+                    for idx, note in enumerate(result.cmu_downstream_notes)
+                )
+            else:
+                preserved_notes = result.cmu_downstream_notes
+            draft = draft.model_copy(update={"cmu_downstream_notes": preserved_notes})
+        segues = result.section_segues
+        if segues is not None and draft.section_segues is not None:
+            diag_prov = (
+                result.metadata.diagnostic_provenance
+                if "diagnostic_date_conflict" in issue_codes
+                else None
+            )
+            cleaned_segues = _clean_guardrail_fields(
+                segues,
+                draft.section_segues,
+                (
+                    "rra_and_strategy",
+                    "corporate_checkpoints",
+                    "core_questions",
+                    "priority_measures",
+                    "cmu_downstream",
+                ),
+                forbidden_phrases,
+                diag_prov,
+                repair_limited_mode=repair_limited_mode,
+            )
+            draft = draft.model_copy(update={"section_segues": cleaned_segues})
+        elif segues is not None and draft.section_segues is None:
+            draft = draft.model_copy(update={"section_segues": segues})
         if any(issue["code"] == "raw_evidence_id_in_narrative" for issue in issues):
             draft = _scrub_raw_evidence_ids_from_narrative(draft, available_evidence_ids)
         if "unknown_institutional_referral" in issue_codes and registry_entry_ids is not None:

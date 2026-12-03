@@ -15,11 +15,14 @@ from cpf_fcv_reviewer.contracts import (
     DiagnosticMode,
 )
 from cpf_fcv_reviewer.export_docx import (
-    RRA_ALIGNMENT_QUESTION,
-    STRATEGY_ALIGNMENT_QUESTION,
     build_docx,
+    rra_alignment_question,
+    strategy_alignment_question,
 )
 from cpf_fcv_reviewer.registry import load_registry_bundle
+
+RRA_ALIGNMENT_QUESTION = rra_alignment_question("CPF")
+STRATEGY_ALIGNMENT_QUESTION = strategy_alignment_question("CPF")
 
 
 LANGUAGE_MODEL_CAVEAT_TERMS = (
@@ -185,7 +188,7 @@ def test_docx_uses_question_led_overall_read_and_restrained_appendix(make_valid_
     assert "Reproducibility information" not in headings
 
 
-def test_docx_splits_long_readout_and_bolds_each_active_lead_sentence(make_valid_result):
+def test_docx_preserves_authored_paragraph_without_arbitrary_bold(make_valid_result):
     result, evidence = make_valid_result
     long_read = (
         "The first sentence states the main finding. "
@@ -210,15 +213,10 @@ def test_docx_splits_long_readout_and_bolds_each_active_lead_sentence(make_valid
     )
     readout_paragraphs = paragraphs[overall_index + 1 : rra_question_index]
 
-    assert [paragraph.text for paragraph in readout_paragraphs] == [
-        "The first sentence states the main finding. The second sentence explains the evidence. "
-        "The third sentence identifies the consequence. The fourth sentence describes the implication.",
-        "The fifth sentence gives the practical conclusion.",
-    ]
-    assert readout_paragraphs[0].runs[0].text == "The first sentence states the main finding."
-    assert readout_paragraphs[0].runs[0].bold is True
-    assert readout_paragraphs[0].runs[1].bold is not True
-    assert readout_paragraphs[1].runs[0].bold is True
+    assert len(readout_paragraphs) == 1
+    assert readout_paragraphs[0].text == long_read
+    assert not any(run.bold for run in readout_paragraphs[0].runs)
+
 
 
 def test_docx_exports_structured_assessments_with_human_labels_and_evidence(
@@ -561,8 +559,8 @@ def test_docx_core_properties_are_neutral_and_match_result_timestamp(make_valid_
     expected_timestamp = result.metadata.created_at.astimezone(UTC).replace(
         microsecond=0
     )
-    assert properties.author == "CPF FCV Reviewer"
-    assert properties.last_modified_by == "CPF FCV Reviewer"
+    assert properties.author == "CPF Screener"
+    assert properties.last_modified_by == "CPF Screener"
     assert properties.created == expected_timestamp
     assert properties.modified == expected_timestamp
 
@@ -611,13 +609,11 @@ def test_docx_empty_narrative_collections_have_explicit_empty_states(make_valid_
         ),
     ),
 )
-@pytest.mark.parametrize("summary", (False, True))
 def test_docx_omits_evidence_status_and_reader_limitations(
     make_valid_result,
     tier,
     status,
     limitation,
-    summary,
 ):
     result, evidence = make_valid_result
     metadata = result.metadata.model_copy(
@@ -639,7 +635,6 @@ def test_docx_omits_evidence_status_and_reader_limitations(
                     result,
                     evidence=evidence,
                     hydrated_referrals=(),
-                    summary=summary,
                 )
             )
         ).paragraphs
@@ -720,13 +715,9 @@ def test_export_route_requires_a_completed_traceable_result(make_valid_result):
     with ZipFile(BytesIO(response.data)) as archive:
         assert "word/document.xml" in archive.namelist()
 
-    summary = client.get(f"/api/reviews/{assessment_id}/export.docx?view=summary")
-    assert summary.status_code == 200
-    assert "CPF-FCV-Five-Minute-Readout.docx" in summary.headers["Content-Disposition"]
-    assert Document(BytesIO(summary.data)).paragraphs[0].text == "Five-minute readout"
     assert client.get(f"/api/reviews/{assessment_id}/export.docx?view=unknown").status_code == 400
     app.extensions["session_store"].update(assessment_id, evidence_by_id=None)
-    assert client.get(f"/api/reviews/{assessment_id}/export.docx?view=summary").status_code == 409
+    assert client.get(f"/api/reviews/{assessment_id}/export.docx").status_code == 409
 
 
 def test_background_run_persists_traceable_evidence(make_valid_result):
@@ -761,28 +752,3 @@ def test_docx_labels_current_context_verification():
     assert current_context_chip_label("verified") == "Verified"
     assert current_context_chip_label("partially_verified") == "Partially verified — verify before use"
     assert current_context_chip_label("unverified") == "Unverified — verify before use"
-
-
-def test_five_minute_export_preserves_actions_and_limits_detail(make_valid_result):
-    result, evidence = make_valid_result
-    area = result.priority_areas[0].model_copy(update={
-        "assessment": "First assessment. Second assessment. Extra detail.",
-        "why_it_matters": "Fragility relevance. Extra relevance.",
-        "recommended_action": "First action. Second action. Third action.",
-    })
-    result = result.model_copy(update={"priority_areas": (area,)})
-    document = Document(BytesIO(build_docx(
-        result, evidence=evidence, hydrated_referrals=(), summary=True,
-    )))
-    paragraphs = document.paragraphs
-    text = "\n".join(p.text for p in paragraphs)
-    assert "Five-minute readout" in text
-    assert "First assessment. Second assessment. Fragility relevance." in text
-    assert "Extra detail." not in text
-    assert "Extra relevance." not in text
-    assert "First action. Second action. Third action." in text
-    assert "Basis and important limitations" not in text
-    overview = next(p for p in paragraphs if p.text.startswith("First assessment."))
-    assert not any(run.bold for run in overview.runs)
-    action = next(p for p in paragraphs if "First action." in p.text)
-    assert all(not run.bold for run in action.runs if "First action." in run.text)

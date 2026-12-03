@@ -3,54 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>CPF FCV Reviewer</title>
-  <link rel="stylesheet" href="/static/styles.css">
+  <title>CPF Screener</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
-<body>
+<body data-app-root="{{ request.script_root }}">
+  <a href="#main-content" class="skip">Skip to main content</a>
   <header class="site-header">
-    <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">FCV REVIEW PROTOTYPE</p>
-      <h1 id="hero-title">Strengthen the FCV framing of a CPF or CEN</h1>
-      <p class="purpose">Get a concise, evidence-linked note with practical options to strengthen the draft.</p>
-      <p class="advisory"><strong>Public version.</strong> Advisory first pass only. No clearance, policy determination, eligibility finding, or official classification. Use public or non-sensitive material only. A separate internal ITS version can support more detailed consideration of OPCS-specific policies and processes.</p>
-      <ol class="steps" aria-label="How the review works">
-        <li>Add the draft</li>
-        <li>Add context</li>
-        <li>Review options</li>
-      </ol>
+    <div class="top-bar" role="banner">
+      <div class="top-bar-left">
+        <svg aria-label="World Bank Group" class="wbg-globe" fill="none" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="16" cy="16" fill="none" r="14" stroke="#009FDA" stroke-width="1.5"/>
+          <ellipse cx="16" cy="16" fill="none" rx="6" ry="14" stroke="#009FDA" stroke-width="1.5"/>
+          <line stroke="#009FDA" stroke-width="1.5" x1="2" x2="30" y1="16" y2="16"/>
+          <line stroke="#009FDA" stroke-width="1" x1="4" x2="28" y1="10" y2="10"/>
+          <line stroke="#009FDA" stroke-width="1" x1="4" x2="28" y1="22" y2="22"/>
+        </svg>
+        <div class="brand-copy">
+          <h1 id="hero-title">CPF <strong>Screener</strong></h1>
+          <p>A product of the WBG FCV Group's Research, Evidence, and Diagnostics (RED) team</p>
+        </div>
+      </div>
+      <span class="top-bar-badge">{{ 'Internal Pilot' if model_provider == 'mai_posit' else 'Pilot' }}</span>
+    </div>
+    <section class="hero" id="landing-hero" aria-label="About CPF Screener">
+      <div class="hero-inner">
+        <div class="hero-top-row">
+          <p class="hero-sub">The CPF Screener evaluates Country Partnership Frameworks (CPFs) and Country Engagement Notes (CENs) against Risk and Resilience Assessments (RRAs), current country dynamics, and the WBG FCV Strategy 2026-2030. It produces an advisory five-minute readout and detailed evidence-linked note tailored to your review stage.</p>
+          <button id="open-process-dialog" class="hero-hiw-btn" type="button">
+            <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="14"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+            How this tool works
+          </button>
+        </div>
+        <div class="hero-trust-strip">
+          <span class="hero-trust-item">
+            <svg aria-hidden="true" fill="none" height="14" stroke="#47C4EB" stroke-width="2.5" viewBox="0 0 24 24" width="14"><polyline points="20 6 9 17 4 12"/></svg>
+            <span><strong>Pre-loaded:</strong> WBG FCV Strategy 2026-2030, CPF/CEN guidance and guardrails</span>
+          </span>
+          {% if model_provider == 'mai_posit' %}
+          <span class="hero-trust-item">
+            <svg aria-hidden="true" fill="none" height="14" stroke="#FCD34D" stroke-width="2" viewBox="0 0 24 24" width="14"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+            <span><strong>Internal WBG pilot (mAI Factory DEV).</strong> Advisory first pass only: no clearance, policy determination, eligibility finding, or official classification. Official Use documents permitted; verify with OPCS and country teams.</span>
+          </span>
+          {% else %}
+          <span class="hero-trust-item">
+            <svg aria-hidden="true" fill="none" height="14" stroke="#FCD34D" stroke-width="2" viewBox="0 0 24 24" width="14"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+            <span><strong>Public version.</strong> Advisory first pass only: no clearance, policy determination, eligibility finding, or official classification. Use public or non-sensitive material only (not the internal ITS version).</span>
+          </span>
+          {% endif %}
+        </div>
+      </div>
     </section>
   </header>
-  <main>
+
+  <main id="main-content" class="main">
     <section id="landing-view" aria-labelledby="express-review-heading">
       <p id="landing-notice" role="status" aria-live="polite" hidden></p>
-      <form id="review-form" class="form-card">
+      <form id="review-form" class="form-card card">
         <div class="form-heading">
           <div>
-            <p class="eyebrow">GUIDED INTAKE</p>
-            <h2 id="express-review-heading">Prepare a CPF review note</h2>
-            <p class="helper">Upload the draft and the most useful supporting material. The reviewer will identify the country, check the package against current FCV dynamics, and tailor the note to the selected stage.</p>
+            <p class="eyebrow">DOCUMENT UPLOAD &amp; SETUP</p>
+            <h2 id="express-review-heading">Screen a draft CPF or CEN</h2>
+            <p class="helper">Upload the draft and supporting package documents. The screener detects the country, checks current public sources, and tailors findings to the selected stage.</p>
           </div>
-          <button id="open-process-dialog" class="button-secondary" type="button">How it works</button>
+          <div class="form-heading-actions">
+            <button id="landing-load-session" type="button" class="button-secondary">Load saved session (.json)</button>
+            <input id="load-session-input" type="file" accept=".json,application/json" hidden>
+          </div>
         </div>
-        <p class="helper"><span aria-hidden="true">*</span> Required. Your files and review are held only for this session.</p>
 
         <div class="upload-zones">
-          <label class="upload-zone upload-zone-primary" id="primary-upload" for="cpf">
+          <label class="upload-zone upload-zone-primary zone-wrap zone-p" id="primary-upload" for="cpf">
             <span class="upload-badge">Required</span>
             <span class="upload-zone-title">Draft CPF / CEN <span aria-hidden="true">*</span></span>
-            <span class="upload-zone-description">The main draft to review. Upload one PDF, Word document, or text file.</span>
+            <span class="upload-zone-description">The main draft to review (PDF, Word, or text). Anchors country detection and core analysis. Max 1 document.</span>
             <input id="cpf" name="cpf" type="file" accept=".pdf,.docx,.txt,.md" required>
           </label>
-          <label class="upload-zone" for="package-documents">
+          <label class="upload-zone zone-wrap" for="package-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
             <span class="upload-zone-title">Accompanying CPF package documents</span>
-            <span class="upload-zone-description">PLRs, results frameworks, annexes, or other documents submitted with the package.</span>
+            <span class="upload-zone-description">CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, or FCVE notes. Max 40 documents.</span>
             <input id="package-documents" name="package_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
-          <label class="upload-zone" for="context-documents">
+          <label class="upload-zone zone-wrap" for="context-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
-            <span class="upload-zone-title">RRA and supporting analytics</span>
-            <span class="upload-zone-description">The latest RRA, FCV diagnostic, or other country analysis. Current public research runs for every review.</span>
+            <span class="upload-zone-title">Wider contextual information</span>
+            <span class="upload-zone-description">Upload any other relevant country-related information, including the latest RRA, FCV diagnostics, earlier review comments, and other country analyses. Regardless of uploads, the tool will also run a review of trusted online public sources. Up to 80 MB total across uploads.</span>
             <input id="context-documents" name="context_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
         </div>
@@ -59,26 +97,54 @@
         <div id="country-detection" class="country-detection" aria-live="polite"></div>
         <input id="country" name="country" type="hidden">
 
-        <div class="field-grid field-grid-single">
-          <label for="review-stage">Review stage <span aria-hidden="true">*</span>
-            <select id="review-stage" name="review_stage" required>
-              <option value="early_drafting">Early drafting / PCN</option>
-              <option value="concept_review">Concept review</option>
-              <option value="decision_review">Decision review</option>
-              <option value="roc_oc">ROC / OC</option>
-              <option value="finalization">Finalization</option>
-              <option value="response_to_comments">Response to comments</option>
-            </select>
-          </label>
+        <div class="stage-bar">
+          <div>
+            <label for="review-stage">Review stage <span aria-hidden="true">*</span>
+              <select id="review-stage" name="review_stage" required>
+                <option value="" disabled selected>Select review stage</option>
+                <option value="early_drafting">Early drafting / PCN</option>
+                <option value="concept_review">Concept review</option>
+                <option value="decision_review">Decision review</option>
+                <option value="roc_oc">ROC / OC</option>
+                <option value="finalization">Finalization</option>
+                <option value="response_to_comments">Response to comments</option>
+              </select>
+            </label>
+          </div>
+          <p class="review-stage-hint">Stage calibrates recommendation scale: from strategic framing at Early drafting / PCN to discrete management choices at ROC / OC and targeted fine-tuning at Finalization.</p>
         </div>
 
         <details id="additional-guidance">
-          <summary>Additional guidance</summary>
-          <label for="review-focus">What should the review pay particular attention to?</label>
-          <textarea id="review-focus" name="review_focus" maxlength="4000" placeholder="Optional: identify a theme, section, or concern for the reviewer."></textarea>
+          <summary>Additional guidance and CMU questions (optional)</summary>
+          <div class="drawer-grid">
+            <div class="drawer-field">
+              <label for="review-focus">What should the review pay particular attention to?
+                <textarea id="review-focus" name="review_focus" maxlength="4000" placeholder="Optional: identify a theme, section, or concern for the screener."></textarea>
+              </label>
+            </div>
+            <div class="drawer-field">
+              <label for="review-questions">CMU review questions (optional)
+                <textarea id="review-questions" name="review_questions" maxlength="4000" placeholder="Paste questions from the review invitation."></textarea>
+              </label>
+            </div>
+          </div>
+          <label for="framing-override">Country-context framing (optional)
+            <select id="framing-override" name="framing_override">
+              <option value="">Use the tool's proposed framing</option>
+              <option value="in_crisis">In crisis</option>
+              <option value="in_transition">In transition</option>
+              <option value="conflict_affected">Conflict-affected</option>
+              <option value="at_risk">At risk / prevention</option>
+              <option value="undetermined">Mixed or undetermined</option>
+            </select>
+          </label>
+          <p class="helper">An analytical lens only, separate from official country list or FCV Envelope status.</p>
         </details>
 
-        <button id="submit-review" type="submit" disabled>Generate CPF review note</button>
+        <div class="upload-foot">
+          <p class="helper upload-foot-note"><span aria-hidden="true">*</span> Required. Your files and review are held only for this session.</p>
+          <button id="submit-review" type="submit" disabled>Generate CPF review note</button>
+        </div>
       </form>
     </section>
 
@@ -112,7 +178,7 @@
           </div>
           <p class="progress-timing" aria-label="Review timing">
             <span id="elapsed-time">0:00 elapsed</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true">&middot;</span>
             <span id="remaining-time">Estimating time remaining</span>
           </p>
           <p id="progress-message" role="status" aria-live="polite"></p>
@@ -133,72 +199,190 @@
       <section id="results" class="output-card" hidden aria-labelledby="result-title">
         <header class="result-header">
           <div>
-            <p class="eyebrow">REVIEW COMPLETE</p>
-            <h2 id="result-title" tabindex="-1">CPF / CEN FCV review</h2>
+            <p class="eyebrow">SCREENING COMPLETE</p>
+            <h2 id="result-title" tabindex="-1">CPF / CEN review</h2>
             <p id="result-context" class="result-context"></p>
           </div>
           <nav id="actions" hidden aria-label="Review actions">
-            <button id="export-readout-docx" type="button">Download five-minute readout</button>
-            <button id="export-docx" type="button">Download full detailed note</button>
-            <button id="reset-review" class="button-secondary" type="button">Start a new review</button>
+            <button id="export-docx" type="button">Download Word report</button>
+            <button id="save-session-json" class="button-secondary" type="button">Save session (.json)</button>
+            <button id="load-session-json" class="button-secondary" type="button">Load session</button>
+            <button id="reset-review" class="button-ghost" type="button">Start a new review</button>
           </nav>
         </header>
+        <aside class="llm-caveat screener-caveat" role="note" aria-label="Important caveat about this output">
+          <p><strong>{{ advisory_note.split('. ', 1)[0] }}.</strong> {{ advisory_note.split('. ', 1)[1] }}</p>
+          <p>{{ recommendation_note }}</p>
+        </aside>
         <div class="result-tabs" role="tablist" aria-label="Review result views">
-          <button id="result-tab-summary" role="tab" aria-selected="true" aria-controls="summary-panel" tabindex="0" data-result-view="summary" type="button">Five-minute readout</button>
+          <button id="result-tab-summary" role="tab" aria-selected="true" aria-controls="summary-panel" tabindex="0" class="is-active" data-result-view="summary" type="button">Five-minute readout</button>
           <button id="result-tab-detailed" role="tab" aria-selected="false" aria-controls="detailed-panel" tabindex="-1" data-result-view="detailed" type="button">Detailed analysis</button>
         </div>
-        <section id="summary-panel" role="tabpanel" aria-labelledby="result-tab-summary" tabindex="0"></section>
-        <section id="detailed-panel" role="tabpanel" aria-labelledby="result-tab-detailed" tabindex="0" hidden></section>
+        <section id="summary-panel" role="tabpanel" aria-labelledby="result-tab-summary" tabindex="0" class="fr-readout"></section>
+        <section id="detailed-panel" role="tabpanel" aria-labelledby="result-tab-detailed" tabindex="0" class="fr-readout" hidden></section>
       </section>
 
       <section id="assistant-card" class="assistant-card" hidden aria-labelledby="assistant-heading">
-        <p class="eyebrow">FOLLOW-ON REVIEW ASSISTANT</p>
         <h2 id="assistant-heading">What would you like to do next?</h2>
-        <p class="helper">Use the completed review as a starting point for a practical follow-on request. Suggestions prefill the message and do not send it.</p>
-        <div id="assistant-suggestions" class="assistant-suggestions" aria-label="Suggested follow-on requests">
-          <button class="assistant-suggestion" type="button" data-assistant-suggestion data-assistant-prompt="Draft a peer-review email based on the review.">Draft a peer-review email</button>
-          <button class="assistant-suggestion" type="button" data-assistant-suggestion data-assistant-prompt="Expand a priority measure from the review.">Expand a priority measure</button>
-          <button class="assistant-suggestion" type="button" data-assistant-suggestion data-assistant-prompt="Clarify the assessment and its practical implications.">Clarify the assessment</button>
-          <button class="assistant-suggestion" type="button" data-assistant-suggestion data-assistant-prompt="Summarise the review for management.">Summarise for management</button>
-        </div>
-        <div id="assistant-conversation" role="log" aria-live="polite" class="assistant-conversation" aria-relevant="additions text"></div>
+        <p class="helper">Ask a question or request changes to the assessment.</p>
         <form id="assistant-form" class="assistant-form">
-          <label for="assistant-input">Follow-on request</label>
-          <textarea id="assistant-input" maxlength="10000" placeholder="Ask a follow-on question or edit a suggestion."></textarea>
+          <label for="assistant-input">Your request</label>
+          <textarea id="assistant-input" maxlength="10000" placeholder="For example: explain the land tenure finding in more detail or probe institutional capacity in the detailed analysis."></textarea>
           <button id="assistant-send" type="submit">Send</button>
         </form>
+        <div id="assistant-conversation" role="log" aria-live="polite" class="assistant-conversation" aria-relevant="additions text"></div>
         <p id="assistant-status" class="assistant-status" role="status" aria-live="polite" hidden></p>
       </section>
-
-      <details id="corrections" hidden class="correction-details">
-        <summary>Correct source information and rerun</summary>
-        <div class="correction-content">
-          <h2>Add context or correct the review</h2>
-          <p>Corrections remain labelled as user-provided unless independently supported by evidence.</p>
-          <label for="correction-text">Correction or additional context</label>
-          <textarea id="correction-text"></textarea>
-          <button id="submit-correction" type="button">Add correction and rerun</button>
-        </div>
-      </details>
-
     </section>
   </main>
 
-  <dialog id="process-dialog" hidden aria-labelledby="process-dialog-title">
-    <div class="dialog-heading">
-      <h2 id="process-dialog-title">How the Express review works</h2>
-      <button id="close-process-dialog" class="dialog-close" type="button" aria-label="Close">×</button>
+  <footer class="page-footer">
+    <p><strong>CPF Screener</strong> &middot; Developed by the WBG FCV Group's Research, Evidence, and Diagnostics (RED) team.</p>
+    <p>For questions about this pilot tool, contact <a href="mailto:ljones12@worldbankgroup.org">Lindsey Jones</a> (ljones12@worldbankgroup.org).</p>
+  </footer>
+
+  <dialog id="process-dialog" class="hiw-modal" hidden aria-labelledby="process-dialog-title">
+    <div class="hiw-hdr">
+      <div>
+        <div class="hiw-eyebrow">WBG FCV Group</div>
+        <h2 id="process-dialog-title">How the CPF Screener Works</h2>
+        <p>Click through each step to see how the screener reads your CPF package and produces a tailored review note</p>
+      </div>
+      <button id="close-process-dialog" class="hiw-close" type="button" aria-label="Close">&times;</button>
     </div>
-    <p>The reviewer reads the primary document, selects traceable evidence, checks the supporting and contextual material, and produces a connected note in prose.</p>
-    <ol>
-      <li><strong>Extraction:</strong> reads the uploaded documents and identifies usable text.</li>
-      <li><strong>Evidence selection:</strong> gives the primary CPF the greatest analytical weight while retaining bounded corroboration from the other zones.</li>
-      <li><strong>Contextual checking:</strong> uses the package and wider context to make the feedback specific.</li>
-      <li><strong>Stage-sensitive synthesis:</strong> adjusts the scale of advice, from strategic options at Early drafting / PCN to fine-tuning at Finalization.</li>
-      <li><strong>Validation and rendering:</strong> checks evidence links and produces a Word-ready note.</li>
-    </ol>
-    <p class="advisory"><strong>Use public or non-sensitive material only.</strong> This tool provides advisory feedback and does not replace formal review or clearance processes.</p>
+
+    <div class="hiw-rail" role="tablist" aria-label="Screener stages">
+      <button type="button" class="hiw-node active" role="tab" aria-selected="true" data-hiw-step="overview">
+        <span class="hiw-node-k">Start</span>
+        <span class="hiw-node-t">Overview</span>
+      </button>
+      <span class="hiw-arrow" aria-hidden="true">&#9656;</span>
+      <button type="button" class="hiw-node" role="tab" aria-selected="false" data-hiw-step="inputs">
+        <span class="hiw-node-k">Step 1</span>
+        <span class="hiw-node-t">Inputs &amp; Scope</span>
+      </button>
+      <span class="hiw-arrow" aria-hidden="true">&#9656;</span>
+      <button type="button" class="hiw-node" role="tab" aria-selected="false" data-hiw-step="context">
+        <span class="hiw-node-k">Step 2</span>
+        <span class="hiw-node-t">Context &amp; Research</span>
+      </button>
+      <span class="hiw-arrow" aria-hidden="true">&#9656;</span>
+      <button type="button" class="hiw-node" role="tab" aria-selected="false" data-hiw-step="assessment">
+        <span class="hiw-node-k">Step 3</span>
+        <span class="hiw-node-t">Assessment</span>
+      </button>
+      <span class="hiw-arrow" aria-hidden="true">&#9656;</span>
+      <button type="button" class="hiw-node" role="tab" aria-selected="false" data-hiw-step="outputs">
+        <span class="hiw-node-k">Step 4</span>
+        <span class="hiw-node-t">Output &amp; Exports</span>
+      </button>
+      <span class="hiw-arrow" aria-hidden="true">&#9656;</span>
+      <button type="button" class="hiw-node" role="tab" aria-selected="false" data-hiw-step="limits">
+        <span class="hiw-node-k">Step 5</span>
+        <span class="hiw-node-t">Limits &amp; Use</span>
+      </button>
+    </div>
+
+    <div class="hiw-canvas">
+      <section class="hiw-pane" data-hiw-pane="overview" role="tabpanel">
+        <div class="hiw-canvas-head">
+          <h3>What the CPF Screener Is and Why It Is Useful</h3>
+          <span class="hiw-step-tag">Overview</span>
+        </div>
+        <p class="hiw-lead">The <strong>CPF Screener</strong> reads your draft CPF or CEN alongside accompanying package documents and recent public country evidence, producing both a five-minute readout and a detailed, Word-ready review note grounded in the WBG FCV Strategy 2026-2030.</p>
+        <div class="hiw-cards-3">
+          <div class="hiw-mini-card">
+            <h4>Principal Analytical Lens</h4>
+            <p>Anchors every finding in the primary CPF or CEN itself, checking how country drivers, portfolio implications, and delivery choices align.</p>
+          </div>
+          <div class="hiw-mini-card s2">
+            <h4>Stage-Calibrated</h4>
+            <p>Tailors scope from Early drafting / PCN and Concept review through ROC / OC and Finalization without reopening agreed architecture late in review.</p>
+          </div>
+          <div class="hiw-mini-card s3">
+            <h4>Pre-loaded Guidance</h4>
+            <p>Draws automatically on WBG FCV Strategy 2026-2030 guardrails so you never need to upload reference policy manuals.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="hiw-pane" data-hiw-pane="inputs" role="tabpanel" hidden>
+        <div class="hiw-canvas-head">
+          <h3>Three Upload Baskets and Stage Selection</h3>
+          <span class="hiw-step-tag">Step 1</span>
+        </div>
+        <p class="hiw-lead">Upload your primary draft plus optional package and country documents across three clear zones (up to 80 MB total per run).</p>
+        <ul class="hiw-bullets">
+          <li><strong>Draft CPF / CEN (Max 1 document):</strong> Required PDF, Word, or text draft. Used for country detection and as the primary evidence lens.</li>
+          <li><strong>Accompanying CPF package documents (Max 40 documents):</strong> CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, and FCVE notes to ground portfolio implications and government commitment.</li>
+          <li><strong>Wider contextual information:</strong> Latest RRA, FCV diagnostics, earlier review comments, and country analyses. Earlier review comments are automatically separated and checked after the independent review.</li>
+        </ul>
+      </section>
+
+      <section class="hiw-pane" data-hiw-pane="context" role="tabpanel" hidden>
+        <div class="hiw-canvas-head">
+          <h3>Establishing Current Country Context and Evidence</h3>
+          <span class="hiw-step-tag">Step 2</span>
+        </div>
+        <p class="hiw-lead">Before drafting findings, the screener maps uploaded diagnostics cleanly against present-day conditions so dated baselines are never assumed to remain current.</p>
+        <ul class="hiw-bullets">
+          <li><strong>Trusted institutional and public sources:</strong> Checks World Bank, ReliefWeb, International Crisis Group, and other verified public sources bounded up to the review date.</li>
+          <li><strong>Publication-date discipline:</strong> Retains exact diagnostic publication months and marks unverified reporting clearly so teams know what needs field verification.</li>
+          <li><strong>Evidence traceability:</strong> Every factual citation stays linked to a real document location or retrieved source in the collapsed annex.</li>
+        </ul>
+      </section>
+
+      <section class="hiw-pane" data-hiw-pane="assessment" role="tabpanel" hidden>
+        <div class="hiw-canvas-head">
+          <h3>Core Review Questions and Corporate Checkpoints</h3>
+          <span class="hiw-step-tag">Step 3</span>
+        </div>
+        <p class="hiw-lead">The screener follows the causal chain from <strong>country development challenges to portfolio implications and required adjustments</strong>.</p>
+        <ul class="hiw-bullets">
+          <li><strong>Corporate checkpoints:</strong> Qualitative observations on IDA21 FCV Policy Commitment operationalization and alignment with FCV Envelope notes (coordinating with the FCV Envelope Secretariat where relevant), without compliance ratings.</li>
+          <li><strong>Four core review questions:</strong> Drivers and priorities; Priority reforms and government commitment; Program implications (trajectory, cost of inaction, Trajectory-Shifting Actions, and distributional effects); and Adapting to changing conditions.</li>
+          <li><strong>Priority measures and CMU checks:</strong> Strategic CPF recommendations stay separate from tactical CMU verification items and downstream operational notes.</li>
+        </ul>
+      </section>
+
+      <section class="hiw-pane" data-hiw-pane="outputs" role="tabpanel" hidden>
+        <div class="hiw-canvas-head">
+          <h3>Two Complementary Readouts and Native Word Exports</h3>
+          <span class="hiw-step-tag">Step 4</span>
+        </div>
+        <p class="hiw-lead">Results open in a clean two-tab layout paired with downloadable Word documents for editing and sharing.</p>
+        <ul class="hiw-bullets">
+          <li><strong>Five-minute readout:</strong> Snapshot scorecard, Corporate Checkpoints, core question summaries, and linked priority actions for quick executive review.</li>
+          <li><strong>Detailed analysis:</strong> Connected narrative report with expandable priority action cards, one-click Copy buttons, and a collapsed disclosure for CMU and downstream operational notes.</li>
+          <li><strong>Follow-on Q&amp;A:</strong> Ask clarifying questions or supply new context after the review finishes.</li>
+        </ul>
+      </section>
+
+      <section class="hiw-pane" data-hiw-pane="limits" role="tabpanel" hidden>
+        <div class="hiw-canvas-head">
+          <h3>Advisory Boundaries and Responsible Use</h3>
+          <span class="hiw-step-tag">Step 5</span>
+        </div>
+        <p class="hiw-lead">Language models assist expert judgment but do not replace OPCS or country-team review.</p>
+        <div class="hiw-callout warn">
+          <strong>Advisory first pass only.</strong> Outputs never constitute formal clearance, policy determination, eligibility finding, or official classification. Always verify policy, instrument, and factual references with OPCS and country teams before formal circulation.
+        </div>
+      </section>
+    </div>
+
+    <div class="hiw-advisory-strip">
+      <span><strong>Advisory tool:</strong> Files are held only for this browser session. No formal compliance, clearance, or eligibility findings are made.</span>
+    </div>
+    <div class="hiw-foot">
+      <div class="hiw-foot-left">
+        <span>CPF Screener &middot; WBG FCV Group</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button type="button" id="hiw-prev-btn" class="hiw-nav-btn" disabled>&larr; Previous</button>
+        <button type="button" id="hiw-next-btn" class="hiw-nav-btn">Next &rarr;</button>
+      </div>
+    </div>
   </dialog>
-  <script src="/static/app.js"></script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

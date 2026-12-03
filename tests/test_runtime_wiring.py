@@ -120,7 +120,7 @@ def test_primary_segment_selection_samples_across_long_documents():
         (
             "oversized-identification.docx",
             {
-                "max_segments": runtime.DIAGNOSTIC_MAX_PAGES,
+                "max_segments": runtime.PRIMARY_MAX_SEGMENTS,
                 "max_characters": runtime.DIAGNOSTIC_MAX_CHARACTERS,
                 "max_uncompressed_bytes": runtime.DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
             },
@@ -128,7 +128,7 @@ def test_primary_segment_selection_samples_across_long_documents():
         (
             "oversized-identification.txt",
             {
-                "max_segments": runtime.DIAGNOSTIC_MAX_PAGES,
+                "max_segments": runtime.PRIMARY_MAX_SEGMENTS,
                 "max_characters": runtime.DIAGNOSTIC_MAX_CHARACTERS,
                 "max_uncompressed_bytes": runtime.DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
             },
@@ -210,7 +210,7 @@ def test_runtime_optional_pdf_sampling_kwargs_are_pdf_only(monkeypatch):
         (
             "supporting.txt",
             {
-                "max_segments": runtime.DIAGNOSTIC_MAX_PAGES,
+                "max_segments": runtime.PRIMARY_MAX_SEGMENTS,
                 "max_characters": runtime.DIAGNOSTIC_MAX_CHARACTERS,
                 "max_uncompressed_bytes": runtime.DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
             },
@@ -4445,3 +4445,37 @@ def test_runtime_rejects_registry_changed_between_hash_and_parse(monkeypatch):
             research_controller=_InjectedResearchController(), follow_on_gateway=object(),
         )
     assert len(reads) == 2
+
+
+def test_docx_package_segment_budget_counts_paragraphs_not_pages():
+    # A DOCX segment is a paragraph or table row, so a long Word package document
+    # (for example 400+ paragraphs) must not trip the 250-page PDF budget.
+    assert runtime._optional_segment_budget("annex.pdf") == runtime.DIAGNOSTIC_MAX_PAGES
+    assert runtime._optional_segment_budget("Supporting.DOCX") == runtime.PRIMARY_MAX_SEGMENTS
+    assert runtime._optional_segment_budget("notes.txt") == runtime.PRIMARY_MAX_SEGMENTS
+
+
+def test_model_fallback_is_disclosed_once_in_limitations(make_valid_result):
+    result, _evidence = make_valid_result
+
+    class _Gateway:
+        model_id = "us.anthropic.claude-opus-5-5"
+        fallback_model_id = "us.anthropic.claude-sonnet-5-5"
+
+        def __init__(self, count):
+            self.count = count
+
+        def fallback_count(self):
+            return self.count
+
+    context = {"result": result, "model_fallback_baseline": 2}
+    assert runtime._note_model_fallback(context, _Gateway(2)) is result
+    noted = runtime._note_model_fallback(context, _Gateway(3))
+    notices = [item for item in noted.limitations if "Claude Sonnet 5.5" in item]
+    assert notices == [
+        "Part or all of this review ran on Claude Sonnet 5.5 because Claude Opus 5.5 had "
+        "reached its usage limit. Output quality may differ from a standard review."
+    ]
+    again = runtime._note_model_fallback({**context, "result": noted}, _Gateway(4))
+    assert [i for i in again.limitations if "Claude Sonnet 5.5" in i] == notices
+    assert runtime._note_model_fallback(context, None) is result

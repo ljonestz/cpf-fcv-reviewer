@@ -61,7 +61,7 @@ def test_corrections_remain_outside_both_tabpanels():
     assert 'id="detailed-panel"' in html
     summary_end = html.index("</section>", html.index('id="summary-panel"'))
     detailed_end = html.index("</section>", html.index('id="detailed-panel"'))
-    corrections = html.index('id="corrections"')
+    corrections = html.index('id="assistant-card"')
 
     assert corrections > summary_end
     assert corrections > detailed_end
@@ -76,8 +76,8 @@ def test_follow_on_assistant_has_live_conversation_and_collapsed_correction_acti
     assert 'id="assistant-form"' in html
     assert 'id="assistant-input"' in html
     assert 'id="assistant-send" type="submit"' in html
-    assert '<details id="corrections"' in html
-    assert '<summary>Correct source information and rerun</summary>' in html
+    assert 'id="corrections"' not in html
+    assert 'id="assistant-mode"' not in html
     assert "assistant-message" in javascript
     assert ".assistant-conversation" in css
     assert ".assistant-form" in css
@@ -134,7 +134,7 @@ def test_guided_journey_has_live_regions_and_reduced_motion_support():
     assert 'id="progress-message" role="status" aria-live="polite"' in html
     assert 'id="while-we-work" aria-live="off"' in html
     assert 'id="evidence-status"' not in html
-    assert 'Basis and important limitations' in javascript
+    assert 'Basis and limitations' in javascript
     assert "aria-current" in javascript
     assert ".progress-stage" in css
     assert "@media (prefers-reduced-motion: reduce)" in css
@@ -154,7 +154,7 @@ def test_assessment_renderers_use_semantic_sections_and_definition_lists():
     for fragment in (
         "function renderRraAssessments(result)",
         "function renderStrategyAssessments(result)",
-        "function renderReadoutPanel(title, value, className)",
+        "function renderReadoutBlock(title, value)",
         "function appendAssessmentStanding(definitions, status, confidence)",
         'text("h3", "RRA driver-to-response assessment")',
         'text("h3", "2026-2030 FCV Strategy alignment")',
@@ -186,12 +186,12 @@ def test_assessment_renderers_use_semantic_sections_and_definition_lists():
         assert "assessment.gap_locus" not in renderer
 
 
-def test_priority_summary_links_have_unique_accessible_names():
+def test_priority_copy_buttons_have_unique_accessible_names():
     javascript = JS.read_text(encoding="utf-8")
 
-    assert "link.setAttribute?.(\"aria-label\"," in javascript
-    assert "item.title" in javascript
-    assert "View detailed recommendation" in javascript
+    assert 'copyBtn.setAttribute?.("aria-label", ariaLabel)' in javascript
+    assert "`Copy suggested action for ${area.heading}`" in javascript
+    assert "`Copy illustrative wording for ${area.heading}`" in javascript
 
 
 def test_task3_holding_screen_limits_live_announcements_and_preserves_control_focus_styles():

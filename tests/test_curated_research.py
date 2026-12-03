@@ -1137,3 +1137,27 @@ def test_gateway_keeps_later_finding_from_same_source():
         date(2025, 10, 3),
         date(2025, 10, 4),
     }
+
+
+def test_crisis_group_parses_rfc2822_and_rejects_malformed_pubdate():
+    payload = """<rss version="2.0"><channel>
+    <item><title>Guinea political violence update</title>
+      <link>https://www.crisisgroup.org/africa/guinea/rfc-update</link>
+      <pubDate>Tue, 14 Jul 2026 12:30:00 +0000</pubDate>
+      <description>Political violence escalated in Guinea districts.</description></item>
+    <item><title>Guinea invalid date item</title>
+      <link>https://www.crisisgroup.org/africa/guinea/bad-date</link>
+      <pubDate>not-a-real-date</pubDate>
+      <description>Political violence escalated in Guinea districts.</description></item>
+    </channel></rss>"""
+    adapter = CrisisGroupAdapter(
+        BoundedInstitutionalClient(
+            client=StubClient(lambda *_args: rss_response(payload))
+        )
+    )
+
+    claims = adapter.search(request("Guinea"))
+
+    assert len(claims) == 1
+    assert claims[0].source_date == date(2026, 7, 14)
+    assert claims[0].source_title == "Guinea political violence update"

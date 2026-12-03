@@ -25,7 +25,6 @@ def test_interface_has_required_review_controls_and_advisory_boundary():
         'id="process-dialog"',
         'id="progress"',
         'id="results"',
-        'id="correction-text"',
         'id="assistant-card"',
         'id="assistant-conversation"',
         'id="assistant-input"',
@@ -41,37 +40,30 @@ def test_interface_has_required_review_controls_and_advisory_boundary():
         "official classification",
     ):
         assert prohibited_determination in html
-    assert '<label for="correction-text">' in html
+    assert '<label for="assistant-input">' in html
     assert "public version" in html.lower()
     assert "internal ITS version" in html
     assert '<label for="country">' not in html
     assert '<input id="country" name="country" type="hidden">' in html
-    assert "Express review" in html
+    assert "Screen a draft CPF or CEN" in html
     assert "Early drafting / PCN" in html
     assert "Questions requiring a dedicated response" not in html
 
 
-def test_follow_on_assistant_uses_approved_shell_and_suggestion_labels():
+def test_query_uses_simple_shell_without_suggestion_links():
     html = HTML.read_text(encoding="utf-8")
     javascript = JS.read_text(encoding="utf-8")
 
     assert "What would you like to do next?" in html
-    for label in (
-        "Draft a peer-review email",
-        "Expand a priority measure",
-        "Clarify the assessment",
-        "Summarise for management",
-    ):
-        assert label in html
+    assert "data-assistant-prompt" not in html
     assert 'id="assistant-conversation" role="log" aria-live="polite"' in html
     assert '<label for="assistant-input">' in html
     assert '>Send<' in html
-    assert "Correct source information and rerun" in html
-    assert '<details id="corrections"' in html
+    assert 'id="assistant-mode"' not in html
+    assert 'id="corrections"' not in html
 
     for fragment in (
         "function loadAssistantHistory()",
-        "function prefillAssistant(",
         "function sendAssistantMessage(",
         "function renderAssistantMessage(",
         "function restoreSavedReview()",
@@ -99,10 +91,9 @@ def test_guided_landing_separates_essential_and_optional_inputs():
     html = HTML.read_text(encoding="utf-8")
 
     assert 'id="landing-view"' in html
-    assert 'aria-label="How the review works"' in html
-    assert "<li>Add the draft</li>" in html
-    assert "<li>Add context</li>" in html
-    assert "<li>Review options</li>" in html
+    assert 'id="open-process-dialog"' in html
+    assert "How this tool works" in html
+    assert "Supported documents" not in html
     assert "1. Add the draft" not in html
     assert "2. Add context" not in html
     assert "3. Review options" not in html
@@ -124,8 +115,8 @@ def test_guided_landing_has_three_upload_zones_and_process_dialog():
     assert 'id="detail-level"' not in html
     dialog_start = html.split('<dialog id="process-dialog"', 1)[1].split(">", 1)[0]
     assert " hidden" in dialog_start
-    assert "How the Express review works" in html
-    assert "Stage-sensitive synthesis" in html
+    assert "How the CPF Screener Works" in html
+    assert "Stage-Calibrated" in html
     assert "grid-template-columns: repeat(3, 1fr)" in css
     assert "@media (max-width: 760px)" in css
     assert "grid-template-columns: 1fr" in css
@@ -134,15 +125,15 @@ def test_guided_landing_has_three_upload_zones_and_process_dialog():
 def test_correction_prompt_uses_note_first_review_language():
     html = HTML.read_text(encoding="utf-8")
 
-    assert "Add context or correct the review" in html
+    assert "Ask a question or request changes to the assessment." in html
     assert "Add context or correct a finding" not in html
 
 
 def test_correction_child_invalidates_parent_assistant_activity():
     javascript = JS.read_text(encoding="utf-8")
     handler = javascript.split(
-        'submitCorrection.addEventListener("click", async () => {', 1
-    )[1].split("\n});", 1)[0]
+        "async function updateAssessment(correction)", 1
+    )[1].split("\n}\n", 1)[0]
 
     child_handoff = handler.split("assessmentId = child.assessment_id;", 1)[0]
     for fragment in (
@@ -157,7 +148,7 @@ def test_correction_child_invalidates_parent_assistant_activity():
 def test_country_detection_preflight_and_submit_gating_are_wired():
     javascript = JS.read_text(encoding="utf-8")
 
-    assert 'fetch("/api/detect-country"' in javascript
+    assert 'fetch(appUrl("/api/detect-country")' in javascript
     assert 'document.querySelector("#country")' in javascript
     assert "requires_confirmation" in javascript
     assert "countryCorrection" in javascript
@@ -171,22 +162,22 @@ def test_browser_state_is_session_only_and_reset_clears_assessment_id():
     assert "sessionStorage" in javascript
     assert "localStorage" not in javascript
     assert "indexedDB" not in javascript
-    assert 'sessionStorage.removeItem("cpf_fcv_assessment_id")' in javascript
+    assert "sessionStorage.removeItem(assessmentStorageKey)" in javascript
 
 
 def test_saved_review_restores_country_title_from_session_state():
     javascript = JS.read_text(encoding="utf-8")
 
-    assert 'sessionStorage.getItem("cpf_fcv_country")' in javascript
+    assert "sessionStorage.getItem(countryStorageKey)" in javascript
     assert "savedCountry !== assessmentId" in javascript
     submit_handler = javascript.split(
         'form.addEventListener("submit", async (event) => {', 1
     )[1].split("\n});", 1)[0]
-    country_write = 'sessionStorage.setItem("cpf_fcv_country", countryInput.value.trim())'
-    assessment_write = 'sessionStorage.setItem("cpf_fcv_assessment_id", assessmentId)'
+    country_write = "sessionStorage.setItem(countryStorageKey, countryInput.value.trim())"
+    assessment_write = "sessionStorage.setItem(assessmentStorageKey, assessmentId)"
     assert country_write in submit_handler
     assert submit_handler.index(country_write) < submit_handler.index(assessment_write)
-    assert 'sessionStorage.removeItem("cpf_fcv_country")' in javascript
+    assert "sessionStorage.removeItem(countryStorageKey)" in javascript
 
 
 def test_start_new_review_and_result_reset_share_guarded_purge_behavior():
@@ -200,7 +191,7 @@ def test_start_new_review_and_result_reset_share_guarded_purge_behavior():
         "if (resetPending) return",
         "const resetEpoch = ++operationEpoch",
         "activeEventSource?.close()",
-        'sessionStorage.removeItem("cpf_fcv_assessment_id")',
+        "sessionStorage.removeItem(assessmentStorageKey)",
         "form.reset()",
         'method: "DELETE"',
         "The review was cleared from this browser",
@@ -208,7 +199,7 @@ def test_start_new_review_and_result_reset_share_guarded_purge_behavior():
         assert fragment in reset_handler
     assert 'resetReviewButton.addEventListener("click", resetReview)' in javascript
     assert 'returnToIntake.addEventListener("click", resetReview)' in javascript
-    assert javascript.count('sessionStorage.removeItem("cpf_fcv_assessment_id")') == 2
+    assert javascript.count("sessionStorage.removeItem(assessmentStorageKey)") == 2
 
 
 def test_result_rendering_uses_connected_note_sections_and_safe_text_content():
@@ -216,10 +207,9 @@ def test_result_rendering_uses_connected_note_sections_and_safe_text_content():
 
     for fragment in (
         'text("h2", "Overall assessment")',
-        'text("h2", "Priority measures to strengthen the CPF / CEN")',
+        'text("h2", "Priority measures", "fr-h2c")',
         'text("h2", "Priority areas for strengthening")',
         'text("h2", "Limitations and document coverage")',
-        "result.revision_summary",
         "result.priority_areas",
         "area.assessment",
         "area.why_it_matters",
@@ -299,7 +289,7 @@ def test_research_failure_offers_retry_without_reupload():
     retry_handler = javascript.split("function retryResearch()", 1)[1].split(
         "\n}\n", 1
     )[0]
-    assert 'fetch(`/api/reviews/${assessmentId}/retry-research`' in retry_handler
+    assert 'fetch(appUrl(`/api/reviews/${assessmentId}/retry-research`)' in retry_handler
     assert 'method: "POST"' in retry_handler
     assert "watchEvents(retry.event_url, retry.result_url, operation)" in retry_handler
     assert retry_handler.index("showProgress();") > retry_handler.index(
@@ -332,7 +322,7 @@ def test_task9_intake_uses_approved_labels_and_preserves_backend_field_names():
     for label in (
         "Draft CPF / CEN",
         "Accompanying CPF package documents",
-        "RRA and supporting analytics",
+        "Wider contextual information",
     ):
         assert label in html
     for field_name in (
@@ -526,7 +516,7 @@ def test_summary_uses_only_canonical_result_fields():
 
     assert "result.overall_read" in javascript
     assert "result.alignment_readout" in javascript
-    assert "result.revision_summary" in javascript
+    assert "result.priority_areas" in javascript
     assert "fetchSummary" not in javascript
 
 
@@ -544,12 +534,12 @@ def test_detailed_analysis_keeps_priority_prose_and_hides_technical_coverage():
         "area.comment_reference",
         "result.evidence_by_id",
         "result.limitations",
-        "function renderBasisAndLimitations(result)",
+        "function renderBasisAndLimitations(result, number = \"\")",
     ):
         assert fragment in javascript
 
     detailed_renderer = javascript.split("function renderDetailedAnalysisView", 1)[1].split("function inferDocumentType", 1)[0]
-    assert "renderBasisAndLimitations(result)" in detailed_renderer
+    assert "renderBasisAndLimitations(result, " in detailed_renderer
     for omitted in ("renderCoverageView(result)", "renderEvidenceStatusDisclosure(result)"):
         assert omitted not in detailed_renderer
     priority_renderer = javascript.split("function renderPriorityAreas", 1)[1].split(
@@ -562,7 +552,8 @@ def test_detailed_analysis_keeps_priority_prose_and_hides_technical_coverage():
 def test_exports_share_the_validated_note_endpoint():
     javascript = JS.read_text(encoding="utf-8")
 
-    assert '/api/reviews/${assessmentId}/export.docx${summary ? "?view=summary" : ""}' in javascript
+    assert '/api/reviews/${assessmentId}/export.docx`' in javascript
+    assert "view=summary" not in javascript
     assert "summary/export" not in javascript
     assert 'document.createElement("a")' in javascript
     assert "downloadLink.click()" in javascript
@@ -613,15 +604,9 @@ for (const [name, expected] of cases) {{
     assert completed.returncode == 0, completed.stderr
 
 
-def test_task6_summary_links_use_revision_titles_and_renderers_remain_dom_only():
+def test_task6_renderers_remain_dom_only():
     javascript = JS.read_text(encoding="utf-8")
-    summary_renderer = javascript.split("function renderRevisionSummary", 1)[1].split(
-        "\n}\n", 1
-    )[0]
 
-    assert "item.title" in summary_renderer
-    assert "item.action" not in summary_renderer
-    assert "function renderRraAssessments(result)" in javascript
     assert "function renderStrategyAssessments(result)" in javascript
     assert "innerHTML" not in javascript
 
@@ -693,7 +678,7 @@ def test_app_js_discloses_current_context_limitations():
         await FakeSource.all[0].emit("run_complete");
         const rendered = collectText(nodes["#results"]);
         for (const expected of [
-          "Basis and important limitations",
+          "Basis and limitations",
           "Source breadth was reduced.",
         ]) {
           if (!rendered.includes(expected)) throw Error(`result omitted ${expected}`);
@@ -776,7 +761,7 @@ def test_detailed_view_preserves_approved_plain_language_limitations():
         await FakeSource.all[0].emit("run_complete");
         const rendered = collectText(nodes["#results"]);
         for (const expected of [
-          "Basis and important limitations",
+          "Basis and limitations",
           "Source breadth was reduced.",
           "The RRA was not supplied.",
           "Add a short explanation of the pathway.",

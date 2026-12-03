@@ -1,5 +1,14 @@
+// The server supplies its WSGI mount; root hosting keeps existing URLs and keys.
+const appRoot = (document.body?.dataset?.appRoot || "").replace(/\/+$/, "");
+const assessmentStorageKey = `cpf_fcv_assessment_id${appRoot}`;
+const countryStorageKey = `cpf_fcv_country${appRoot}`;
+function appUrl(path) {
+  return `${appRoot}${path}`;
+}
+
 const form = document.querySelector("#review-form");
 const landingView = document.querySelector("#landing-view");
+const landingHero = document.querySelector("#landing-hero");
 const landingNotice = document.querySelector("#landing-notice");
 const reviewWorkspace = document.querySelector("#review-workspace");
 const progress = document.querySelector("#progress");
@@ -22,15 +31,14 @@ const resultTitle = document.querySelector("#result-title") || document.createEl
 const resultContext = document.querySelector("#result-context") || document.createElement("p");
 const summaryPanel = document.querySelector("#summary-panel") || results;
 const detailedPanel = document.querySelector("#detailed-panel") || results;
+let currentReviewResult = null;
 const resultTabs = Array.from(document.querySelectorAll?.('[role="tab"][data-result-view]') || []);
-const corrections = document.querySelector("#corrections");
 const assistantCard = document.querySelector("#assistant-card") || document.createElement("section");
 const assistantConversation = document.querySelector("#assistant-conversation") || document.createElement("div");
 const assistantForm = document.querySelector("#assistant-form") || document.createElement("form");
 const assistantInput = document.querySelector("#assistant-input") || document.createElement("textarea");
 const assistantSend = document.querySelector("#assistant-send") || document.createElement("button");
 const assistantStatus = document.querySelector("#assistant-status") || document.createElement("p");
-const assistantSuggestions = Array.from(document.querySelectorAll?.("[data-assistant-suggestion]") || []);
 const actions = document.querySelector("#actions");
 const returnToIntake = document.querySelector("#return-to-intake");
 const researchRecovery = document.querySelector("#research-recovery") || document.createElement("section");
@@ -47,13 +55,16 @@ const submitButton = document.querySelector("#submit-review");
 const processDialog = document.querySelector("#process-dialog");
 const openProcessDialog = document.querySelector("#open-process-dialog");
 const closeProcessDialog = document.querySelector("#close-process-dialog");
-const submitCorrection = document.querySelector("#submit-correction");
 const resetReviewButton = document.querySelector("#reset-review");
+const saveSessionButton = document.querySelector("#save-session-json");
+const loadSessionButton = document.querySelector("#load-session-json");
+const landingLoadSessionButton = document.querySelector("#landing-load-session");
+const loadSessionInput = document.querySelector("#load-session-input");
 const evidenceStatus = document.querySelector("#evidence-status") || document.createElement("aside");
 const evidenceStatusLabel = document.querySelector("#evidence-status-label") || document.createElement("strong");
 const evidenceStatusLimitation = document.querySelector("#evidence-status-limitation") || document.createElement("span");
-let assessmentId = sessionStorage.getItem("cpf_fcv_assessment_id") || "";
-const savedCountry = sessionStorage.getItem("cpf_fcv_country") || "";
+let assessmentId = sessionStorage.getItem(assessmentStorageKey) || "";
+const savedCountry = sessionStorage.getItem(countryStorageKey) || "";
 if (assessmentId && savedCountry && savedCountry !== assessmentId) {
   countryInput.value = savedCountry;
 }
@@ -86,9 +97,9 @@ const stageEstimates = {
   note: [90, 240],
 };
 const guidanceCards = [
-  "Strong FCV reviews connect context, design choices, delivery arrangements, and results.",
+  "Strong FCV reviews connect country drivers, portfolio implications, delivery arrangements, and results.",
   "A useful recommendation identifies both the change and where it belongs in the draft.",
-  "Uploaded diagnostics and independently retrieved evidence remain clearly separated.",
+  "Uploaded diagnostics and independently retrieved public evidence remain clearly separated.",
 ];
 
 const progressLabels = {
@@ -135,7 +146,6 @@ const evidenceStatusLabels = {
   document_led: "Review based primarily on submitted documents",
 };
 const COUNTRY_DETECTION_MAX_BYTES = 10 * 1024 * 1024;
-// Mirror the server limits so an oversized package is caught before upload.
 const PACKAGE_MAX_DOCUMENTS = 40;
 const UPLOAD_MAX_BYTES = 80 * 1024 * 1024;
 let uploadLimitExceeded = false;
@@ -161,6 +171,31 @@ const gapLocusLabels = {
   monitoring_adaptation: "Monitoring and adaptation",
   downstream_operationalization: "Downstream operationalization",
 };
+
+const CORE_QUESTION_LABELS = {
+  drivers_priorities: "Drivers and priorities",
+  actions_commitment: "Priority reforms and government commitment",
+  program_implications: "Program implications",
+  if_then_calibration: "Adapting to changing conditions",
+};
+
+const REVIEW_STAGE_LABELS = {
+  early_drafting: "Early drafting / PCN",
+  concept_review: "Concept review",
+  decision_review: "Decision review",
+  roc_oc: "ROC / OC",
+  finalization: "Finalization",
+  response_to_comments: "Response to comments",
+};
+
+const CORE_QUESTION_EXPLANATIONS = {
+  drivers_priorities: "Does the CPF show how the main FCV drivers and sources of resilience shaped its priorities?",
+  actions_commitment: "Which priority reforms and trajectory-shifting actions matter most, and what evidence supports the authorities' commitment and capacity to deliver them?",
+  program_implications: "What does this mean for the program's priorities, sequencing, geographic focus and delivery arrangements?",
+  if_then_calibration: "Does the CPF explain how engagement would change if FCV conditions improve or deteriorate, and what conditional scenarios are warranted where that link is missing?",
+};
+
+let latestAssistantHistory = [];
 
 let journeyStartedAt;
 let journeyStageStartedAt;
@@ -287,7 +322,7 @@ const failureLabels = {
   document_too_large: "The primary document is too large to review in full. Upload a shorter version, or split the annexes into package documents.",
   diagnostic_coverage_unavailable: "The uploaded diagnostic could not be assessed in full. Upload a shorter or text-searchable version, or start a new review without it.",
   package_coverage_unavailable: "The accompanying package could not be reviewed in full. Upload fewer, shorter, or text-searchable package documents.",
-  package_document_count_exceeded: "More than 40 package documents were uploaded. Combine or remove some, or move background material to RRA and supporting analytics.",
+  package_document_count_exceeded: "More than 40 package documents were uploaded. Combine or remove some, or move background material to Wider contextual information.",
   package_document_too_large: "A package document is longer than 250 pages or 600,000 characters. Split it, or upload only the relevant sections.",
   package_document_unreadable: "A package document has no readable text. Upload a text-searchable PDF, Word document, or text file.",
   review_schema_invalid: "The review could not be completed.",
@@ -306,6 +341,7 @@ function setProgressRunningPresentation(running) {
 function showLanding(notice = "") {
   stopJourneyClock();
   landingView.hidden = false;
+  if (landingHero) landingHero.hidden = false;
   reviewWorkspace.hidden = true;
   assistantCard.hidden = true;
   returnToIntake.hidden = true;
@@ -318,6 +354,7 @@ function showLanding(notice = "") {
 function showProgress() {
   stopJourneyClock();
   landingView.hidden = true;
+  if (landingHero) landingHero.hidden = true;
   landingNotice.hidden = true;
   reviewWorkspace.hidden = false;
   progress.hidden = false;
@@ -325,7 +362,6 @@ function showProgress() {
   progressTitle.focus({preventScroll: true});
   results.hidden = true;
   assistantCard.hidden = true;
-  corrections.hidden = true;
   actions.hidden = true;
   returnToIntake.hidden = true;
   researchRecovery.hidden = true;
@@ -340,16 +376,15 @@ function showProgress() {
 function showResults() {
   stopJourneyClock();
   landingView.hidden = true;
+  if (landingHero) landingHero.hidden = true;
   reviewWorkspace.hidden = false;
   progress.hidden = true;
   results.hidden = false;
   assistantCard.hidden = false;
-  corrections.hidden = false;
   actions.hidden = false;
   returnToIntake.hidden = true;
   researchRecovery.hidden = true;
   retryResearchButton.hidden = true;
-  submitCorrection.disabled = false;
   assistantSend.disabled = assistantStreaming;
 }
 
@@ -495,12 +530,12 @@ async function detectCountry() {
   }
 
   detectionPending = true;
-  countryDetection.textContent = "Identifying the country from the primary document…";
+  countryDetection.textContent = "Identifying the country from the primary document...";
   updateSubmitState();
   try {
     const body = new FormData();
     body.append("cpf", file);
-    const response = await fetch("/api/detect-country", {method: "POST", body});
+    const response = await fetch(appUrl("/api/detect-country"), {method: "POST", body});
     if (requestEpoch !== detectionEpoch) return;
     if (!response.ok) throw new Error("Country detection failed.");
     const detection = await response.json();
@@ -532,9 +567,50 @@ for (const input of [primaryFileInput, packageFileInput, contextFileInput]) {
   input?.addEventListener("change", updateUploadSummary);
 }
 
+// How This Tool Works stepped modal navigation (DOM-only)
+const hiwStepButtons = Array.from(document.querySelectorAll?.("[data-hiw-step]") || []);
+const hiwPanes = Array.from(document.querySelectorAll?.("[data-hiw-pane]") || []);
+const hiwPrevBtn = document.querySelector("#hiw-prev-btn");
+const hiwNextBtn = document.querySelector("#hiw-next-btn");
+const hiwOrder = hiwStepButtons.map((button) => button.dataset?.hiwStep).filter(Boolean);
+let hiwCurrentIndex = 0;
+
+function selectHiwStep(stepName) {
+  const index = hiwOrder.indexOf(stepName);
+  if (index < 0) return;
+  hiwCurrentIndex = index;
+  for (const button of hiwStepButtons) {
+    const active = button.dataset?.hiwStep === stepName;
+    button.classList?.toggle("active", active);
+    button.setAttribute?.("aria-selected", String(active));
+  }
+  for (const pane of hiwPanes) {
+    pane.hidden = pane.dataset?.hiwPane !== stepName;
+  }
+  if (hiwPrevBtn) hiwPrevBtn.disabled = index === 0;
+  if (hiwNextBtn) {
+    hiwNextBtn.textContent = index === hiwOrder.length - 1 ? "Done" : "Next \u2192";
+  }
+}
+
+for (const button of hiwStepButtons) {
+  button.addEventListener?.("click", () => {
+    selectHiwStep(button.dataset?.hiwStep);
+  });
+}
+hiwPrevBtn?.addEventListener?.("click", () => {
+  if (hiwCurrentIndex > 0) selectHiwStep(hiwOrder[hiwCurrentIndex - 1]);
+});
+hiwNextBtn?.addEventListener?.("click", () => {
+  if (hiwCurrentIndex < hiwOrder.length - 1) selectHiwStep(hiwOrder[hiwCurrentIndex + 1]);
+  else if (typeof processDialog.close === "function") processDialog.close();
+  else processDialog.hidden = true;
+});
+
 if (typeof processDialog.showModal === "function") processDialog.hidden = false;
 
 openProcessDialog.addEventListener("click", () => {
+  if (hiwOrder.length) selectHiwStep(hiwOrder[0]);
   if (typeof processDialog.showModal === "function") processDialog.showModal();
   else processDialog.hidden = false;
 });
@@ -555,7 +631,7 @@ function labelledParagraph(label, value, className) {
   paragraph.className = className;
   const lead = document.createElement("strong");
   lead.textContent = `${label}. `;
-  paragraph.append(lead, document.createTextNode(value));
+  paragraph.append(lead, document.createTextNode(plainProse(value)));
   return paragraph;
 }
 
@@ -579,18 +655,37 @@ function splitNarrativeIntoChunks(value) {
   return chunks;
 }
 
+function plainProse(value) {
+  return String(value || "").replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "");
+}
+
+function appendInlineProse(node, value) {
+  // Model prose always becomes text nodes, never executable HTML.
+  for (const part of String(value).split(/(\*\*[^*]+\*\*)/g)) {
+    node.append(part.startsWith("**") && part.endsWith("**")
+      ? text("strong", part.slice(2, -2)) : document.createTextNode(part));
+  }
+}
+
 function renderNarrative(value, className = "") {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
-  for (const sentences of splitNarrativeIntoChunks(value)) {
-    const paragraph = document.createElement("p");
-    paragraph.className = className ? "narrative-chunk " + className : "narrative-chunk";
-    const activeSentence = text("strong", sentences[0]);
-    const remainingSentences = sentences.slice(1).join(" ");
-    paragraph.append(
-      activeSentence,
-      document.createTextNode(remainingSentences ? " " + remainingSentences : ""),
-    );
-    fragment.append(paragraph);
+  for (const block of String(value || "").trim().split(/\n\s*\n/).filter(Boolean)) {
+    const lines = block.split(/\n/);
+    if (lines.every(line => /^\s*(?:[-*]|\d+[.)])\s+/.test(line))) {
+      const container = document.createElement(/^\s*\d/.test(lines[0]) ? "ol" : "ul");
+      for (const line of lines) {
+        const item = document.createElement("li");
+        appendInlineProse(item, line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, ""));
+        container.append(item);
+      }
+      fragment.append(container);
+    } else {
+      const paragraph = document.createElement("p");
+      paragraph.className = className ? "narrative-chunk " + className : "narrative-chunk";
+      appendInlineProse(paragraph, block.replace(/^#{1,6}\s+/, ""));
+      fragment.append(paragraph);
+    }
   }
   return fragment;
 }
@@ -603,21 +698,113 @@ function renderDisclosure(label, className, content) {
   return details;
 }
 
-function renderReadoutPanel(title, value, className) {
-  const panel = document.createElement("section");
-  panel.className = "readout-panel " + className;
-  panel.append(text("h2", title), renderNarrative(value, "readout-prose"));
-  return panel;
+function renderReadoutBlock(title, value) {
+  const block = document.createElement("div");
+  block.className = "readout-block";
+  // Basis and limitations states the limited-framing mode; drop a leading label.
+  const cleaned = typeof value === "string"
+    ? value.replace(/^\s*limited\s+fcv\s+diagnostic[- ]framing(?:\s+assessment)?\s*[:.\-]\s*(\S)/i,
+      (_m, first) => first.toUpperCase())
+    : value;
+  block.append(text("h3", title, "fr-h2c"), renderNarrative(cleaned, "readout-prose"));
+  return block;
+}
+
+function reportDocType(result) {
+  return inferDocumentType(result?.document_coverage?.primary_document) === "CEN" ? "CEN" : "CPF";
+}
+
+function firstSentences(value, count) {
+  return splitNarrativeIntoChunks(value).flat().slice(0, count).join(" ");
+}
+
+function makeCopyButton(getValue, ariaLabel) {
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "fr-copy";
+  copyBtn.textContent = "Copy";
+  copyBtn.setAttribute?.("aria-label", ariaLabel);
+  copyBtn.addEventListener("click", async () => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(plainProse(getValue()));
+      }
+      copyBtn.textContent = "Copied";
+      window.setTimeout?.(() => {
+        copyBtn.textContent = "Copy";
+      }, 2000);
+    } catch (_error) {
+      copyBtn.textContent = "Copy unavailable";
+    }
+  });
+  return copyBtn;
+}
+
+function resolveSegue(result, key) {
+  return String(result?.section_segues?.[key] || "").trim();
+}
+
+function renderSegue(copy, extraClass = "") {
+  return text("p", copy, extraClass ? `fr-segue ${extraClass}` : "fr-segue");
+}
+
+function renderSectionHeader(number, title, id = "") {
+  const header = document.createElement("header");
+  header.className = "fr-h1";
+  if (id) header.id = id;
+  header.append(text("span", number, "fr-h1-num"), text("h2", title, "fr-h1-txt"));
+  return header;
+}
+
+function renderCorporateCheckpoints(result) {
+  const checkpoints = result.corporate_checkpoints;
+  const fragment = document.createDocumentFragment?.() || document.createElement("div");
+  if (!checkpoints) return fragment;
+  const ida = checkpoints.ida21_fcv_policy_commitment || {};
+  const envelope = checkpoints.fcv_envelope_alignment || {};
+  if ((envelope.evidence_ids || []).length) {
+    fragment.append(
+      text("h3", "IDA21 FCV Policy Commitment", "fr-h2c"),
+      renderNarrative(ida.note, "fr-p"),
+      text("h3", "FCV Envelope alignment", "fr-h2c"),
+      renderNarrative(envelope.note, "fr-p"),
+    );
+  } else {
+    fragment.append(
+      renderNarrative(ida.note, "fr-p"),
+      renderNarrative(envelope.note, "fr-p"),
+    );
+  }
+  return fragment;
+}
+
+function renderCmuDownstreamNotes(result) {
+  const notes = result.cmu_downstream_notes || [];
+  const fragment = document.createDocumentFragment?.() || document.createElement("div");
+  if (!notes.length) return fragment;
+  const segueText = resolveSegue(result, "cmu_downstream");
+  if (segueText) fragment.append(renderSegue(segueText));
+  const groups = [
+    ["Before the meeting", "cmu_check"],
+    ["For operations", "downstream_operations"],
+  ];
+  for (const [heading, category] of groups) {
+    const items = notes.filter((item) => item.category === category);
+    if (!items.length) continue;
+    fragment.append(text("h3", heading, "fr-h2c"));
+    for (const item of items) fragment.append(renderNarrative(item.note, "fr-p"));
+  }
+  return fragment;
 }
 
 function locatorLabel(locator) {
   if (!locator) return "";
-  return [
+  return [...new Set([
     locator.document_title,
     locator.page ? `page ${locator.page}` : "",
     locator.heading || "",
     locator.element || "",
-  ].filter(Boolean).join(" | ");
+  ].filter(Boolean))].join(" | ");
 }
 
 function evidenceTypeLabel(evidenceType) {
@@ -664,7 +851,7 @@ function renderTraceability(result) {
   return renderTraceabilityForEvidence(result, arguments[1]);
 }
 
-function renderTraceabilityForEvidence(result, evidenceIds) {
+function renderTraceabilityForEvidence(result, evidenceIds, collapsible = true) {
   const resolvedItems = (evidenceIds || [])
     .map((evidenceId) => result.evidence_by_id?.[evidenceId])
     .filter(Boolean);
@@ -675,11 +862,13 @@ function renderTraceabilityForEvidence(result, evidenceIds) {
   const traceabilityLabel = text("summary", "Traceability");
   summary.textContent = traceabilityLabel.textContent;
   summary.setAttribute?.("aria-label", "Traceability - Evidence and document locations");
-  const details = renderDisclosure("Traceability", "evidence-group traceability-panel");
-  details.replaceChildren(summary, text("p", "Evidence and document locations", "traceability-caption"));
+  const details = collapsible
+    ? renderDisclosure("Traceability", "evidence-group traceability-panel")
+    : document.createElement("section");
+  if (collapsible) details.replaceChildren(summary, text("p", "Evidence and document locations", "traceability-caption"));
   const hasCurrentContext = resolvedItems.some((item) => item.evidence_type === "current_context");
   if (hasCurrentContext) {
-    const banner = text("p", "AI-generated from trusted sources — verify before use");
+    const banner = text("p", "AI-generated from trusted sources - verify before use");
     banner.className = "current-context-banner";
     details.append(banner);
   }
@@ -715,7 +904,6 @@ function assessmentValueLabel(value) {
     .replaceAll("_", " ")
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
-
 
 function appendAssessmentField(definitions, label, value, className = "") {
   const term = document.createElement("dt");
@@ -839,77 +1027,107 @@ function priorityAreaAnchorIds(result) {
   );
 }
 
-function renderRevisionSummary(result, anchorIds) {
-  const summary = document.createElement("div");
-  summary.className = "priority-summary-grid";
-  const summaryItems = result.revision_summary
-    .filter((item) => result.priority_areas.some((area) => area.priority_area_id === item.priority_area_id))
-    .slice(0, 3);
-  if (!summaryItems.length) {
-    summary.append(text("p", "No revision summary was returned for this review.", "empty-state"));
-    return summary;
-  }
-  for (const item of summaryItems) {
-    const priorityAreaIndex = result.priority_areas.findIndex(
-      (area) => area.priority_area_id === item.priority_area_id,
-    );
-    const area = result.priority_areas[priorityAreaIndex];
-    const anchorId = anchorIds.get(String(priorityAreaIndex));
-    const card = document.createElement("section");
-    card.className = "priority-area";
-    card.append(
-      text("h3", item.title),
-      text("p", [
-        ...splitNarrativeIntoChunks(area?.assessment).flat().slice(0, 2),
-        ...splitNarrativeIntoChunks(area?.why_it_matters).flat().slice(0, 1),
-      ].join(" "), "priority-assessment"),
-      labelledParagraph(
-        "Recommended response",
-        area?.recommended_action || "",
-        "recommended-action",
-      ),
-    );
-    const link = document.createElement("a");
-    link.href = anchorId ? "#" + anchorId : "#";
-    link.textContent = "View detailed recommendation";
-    link.setAttribute?.("aria-label", "View detailed recommendation: " + item.title);
-    if (anchorId) {
-      link.addEventListener("click", (event) => {
-        event?.preventDefault();
-        setResultView("detailed");
-        document.getElementById(anchorId)?.focus();
-      });
-    }
-    card.append(link);
-    summary.append(card);
-  }
-  return summary;
-}
 function renderPriorityAreas(result, anchorIds) {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
-  fragment.append(text("h2", "Priority areas for strengthening"));
-  for (const [index, area] of result.priority_areas.entries()) {
-    const section = document.createElement("section");
+  const core = Boolean(result.core_findings?.length);
+  if (!core) {
+    fragment.append(text("h2", "Priority areas for strengthening"));
+  }
+  const areas = result.priority_areas || [];
+  if (!areas.length) {
+    fragment.append(text("p", "No priority areas were returned for this review.", "empty-state"));
+    return fragment;
+  }
+  const cards = [];
+  if (core && areas.length > 1) {
+    const tools = document.createElement("div");
+    tools.className = "fr-cards-tools";
+    const expandBtn = document.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.className = "fr-expand";
+    expandBtn.textContent = "Collapse all";
+    expandBtn.addEventListener("click", () => {
+      const anyClosed = cards.some((card) => !card.open);
+      for (const card of cards) card.open = anyClosed;
+      expandBtn.textContent = anyClosed ? "Collapse all" : "Expand all";
+    });
+    tools.append(expandBtn);
+    fragment.append(tools);
+  }
+  const container = document.createElement("div");
+  container.className = "fr-cards";
+  for (const [index, area] of areas.entries()) {
+    const section = document.createElement("details");
     section.id = anchorIds.get(`${index}`);
     section.tabIndex = -1;
+    section.open = true;
     section.className = "priority-area";
-    section.append(
-      text("h3", area.heading),
-      renderNarrative(area.assessment, "priority-assessment"),
-      renderNarrative(area.why_it_matters, "priority-why-it-matters"),
-      labelledNarrative("Recommended action", area.recommended_action, "recommended-action"),
-      labelledParagraph("Target", locatorLabel(area.target_locator), "target-location"),
-    );
-    if (area.comment_reference) {
-      section.append(
-        labelledParagraph("Comment addressed", area.comment_reference, "comment-reference"),
+
+    const header = document.createElement("summary");
+    header.className = "fr-pc-hdr";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "fr-pc-title";
+    const meta = document.createElement("div");
+    meta.className = "fr-pc-meta";
+    if (area.comment_reference) meta.append(text("span", area.comment_reference));
+    titleWrap.append(meta, text("span", area.heading, "fr-pc-title-txt"));
+    const chev = text("span", "\u25BE", "fr-pc-chev");
+    chev.setAttribute?.("aria-hidden", "true");
+    header.append(text("div", String(index + 1), "fr-pc-rank"), titleWrap, chev);
+
+    const body = document.createElement("div");
+    body.className = "fr-pc-body";
+    if (core) {
+      body.append(renderNarrative(
+        [area.assessment, area.why_it_matters].filter(Boolean).join(" "),
+        "priority-assessment",
+      ));
+      const action = document.createElement("div");
+      action.className = "fr-action";
+      action.append(
+        renderNarrative(area.recommended_action, "recommended-action"),
+        makeCopyButton(() => area.recommended_action, `Copy suggested action for ${area.heading}`),
       );
+      body.append(action);
+      if (String(area.illustrative_wording || "").trim()) {
+        const wording = document.createElement("div");
+        wording.className = "fr-draft fr-wording";
+        const wordingHeader = document.createElement("div");
+        wordingHeader.className = "fr-draft-hd";
+        wordingHeader.append(
+          text("span", "Illustrative wording", "fr-draft-lbl"),
+          makeCopyButton(() => area.illustrative_wording, `Copy illustrative wording for ${area.heading}`),
+        );
+        wording.append(wordingHeader, renderNarrative(area.illustrative_wording, "fr-wording-text"));
+        body.append(wording);
+      }
+    } else {
+      body.append(
+        text("h3", "Assessment", "fr-lbl"),
+        renderNarrative(area.assessment, "priority-assessment"),
+        text("h3", "Why it matters", "fr-lbl"),
+        renderNarrative(area.why_it_matters, "priority-why-it-matters"),
+      );
+      const draftBox = document.createElement("div");
+      draftBox.className = "fr-draft";
+      const draftHeader = document.createElement("div");
+      draftHeader.className = "fr-draft-hd";
+      draftHeader.append(
+        text("span", "Recommended action", "fr-draft-lbl"),
+        makeCopyButton(() => area.recommended_action, `Copy recommended action for ${area.heading}`),
+      );
+      draftBox.append(draftHeader, labelledNarrative("Recommended action", area.recommended_action, "recommended-action"));
+      body.append(draftBox);
+      body.append(labelledParagraph("Target", locatorLabel(area.target_locator), "target-location"));
     }
-    fragment.append(section);
+    if (area.comment_reference) {
+      body.append(labelledParagraph("Comment addressed", area.comment_reference, "comment-reference"));
+    }
+    section.append(header, body);
+    cards.push(section);
+    container.append(section);
   }
-  if (!result.priority_areas.length) {
-    fragment.append(text("p", "No priority areas were returned for this review.", "empty-state"));
-  }
+  fragment.append(container);
   return fragment;
 }
 
@@ -955,68 +1173,320 @@ function renderCoverageView(result, collapsible = true) {
 }
 
 function renderFiveMinuteReadout(result) {
-  const anchorIds = priorityAreaAnchorIds(result);
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
-  fragment.append(
-    text("p", "Five-minute readout", "read-time"),
-    text("h2", "Overall assessment"),
+  fragment.append(text("p", "Five-minute readout", "read-time"));
+
+  const overall = document.createElement("section");
+  overall.className = "fr-section fr-readout-overall";
+  overall.append(
+    text("h2", "Overall assessment", "fr-h2c"),
     renderNarrative(result.overall_read, "overall-read"),
-    renderReadoutPanel(
-      "How well does the CPF respond to the RRA and current FCV dynamics?",
-      result.alignment_readout,
-      "readout-panel-rra",
-    ),
-    renderReadoutPanel(
-      "How does the CPF contribute to current FCV Strategy priorities?",
-      result.strategy_readout,
-      "readout-panel-strategy",
-    ),
-    text("h2", "Priority measures to strengthen the CPF / CEN"),
-    renderRevisionSummary(result, anchorIds),
   );
+  fragment.append(overall);
+
+  const measures = document.createElement("section");
+  measures.className = "fr-section fr-readout-measures";
+  measures.append(text("h2", "Priority measures", "fr-h2c"));
+  const areas = result.priority_areas || [];
+  if (areas.length) {
+    const list = document.createElement("ol");
+    list.className = "fr-measure-list";
+    for (const area of areas) {
+      const item = document.createElement("li");
+      const summaryText = String(area.readout_summary || "").trim()
+        || firstSentences(area.recommended_action, 2);
+      item.append(
+        text("strong", area.heading, "fr-measure-heading"),
+        document.createTextNode(" "),
+        text("span", plainProse(summaryText), "fr-measure-summary"),
+      );
+      list.append(item);
+    }
+    measures.append(list);
+  } else {
+    measures.append(text("p", "No priority areas were returned for this review.", "empty-state"));
+  }
+  fragment.append(measures);
+
+  const checks = (result.cmu_downstream_notes || []).filter((item) => item.category === "cmu_check");
+  if (checks.length) {
+    const before = document.createElement("section");
+    before.className = "fr-section fr-readout-before";
+    before.append(text("h2", "Before the meeting", "fr-h2c"));
+    const list = document.createElement("ul");
+    for (const item of checks) list.append(text("li", item.title));
+    before.append(list);
+    fragment.append(before);
+  }
+  fragment.append(text(
+    "p",
+    "The detailed analysis sets out the full reasoning, the evidence and illustrative wording for each measure.",
+    "fr-closing",
+  ));
   return fragment;
 }
-function renderBasisAndLimitations(result) {
-  const limitations = [...(result.limitations || [])];
-  const currentLimitation = result.metadata?.current_evidence_limitation;
-  if (currentLimitation && !limitations.includes(currentLimitation)) limitations.push(currentLimitation);
-  if (!limitations.length) limitations.push("Findings are advisory and bounded by the material available for review.");
-  const list = document.createElement("ul");
-  for (const limitation of limitations) {
-    const item = document.createElement("li");
-    item.append(renderNarrative(limitation));
-    list.append(item);
+
+const FRAMING_LABELS = {
+  at_risk: "an at-risk",
+  conflict_affected: "a conflict-affected",
+  in_crisis: "an in-crisis",
+  in_transition: "an in-transition",
+};
+const FRAMING_OVERRIDE_LABELS = {
+  at_risk: "at-risk",
+  conflict_affected: "conflict-affected",
+  in_crisis: "in-crisis",
+  in_transition: "in-transition",
+};
+const NO_DETERMINATION_LINE =
+  "This review makes no determination of policy applicability, compliance or eligibility.";
+
+function externalSourcesOf(result) {
+  const externalMap = new Map();
+  for (const item of Object.values(result.evidence_by_id || {})) {
+    if (item?.evidence_type !== "current_context") continue;
+    const key = `${item.source_url || ""}|${item.source_title || item.text?.slice(0, 60) || ""}`;
+    if (!externalMap.has(key)) externalMap.set(key, item);
   }
-  return renderDisclosure("Basis and important limitations", "basis-limitations-panel", list);
+  return Array.from(externalMap.values());
+}
+
+function basisFlags(result, externalSources) {
+  const flags = [];
+  const undated = externalSources.filter((item) => !item.source_date);
+  const cautionSources = externalSources.filter(
+    (item) => item.source_url && !isStandardTrustedUrl(item.source_url),
+  );
+  if (undated.length === 1) {
+    flags.push("The external source could not be dated automatically from the page itself; confirm the original before relying on it in meetings.");
+  } else if (undated.length > 1) {
+    flags.push(`The ${undated.length} external sources could not be dated automatically from the pages themselves; confirm the originals before relying on them in meetings.`);
+  }
+  if (cautionSources.length === 1) {
+    flags.push("The external source comes from a host outside the standard trusted institutional and news list; verify it carefully.");
+  } else if (cautionSources.length > 1) {
+    flags.push(`The ${cautionSources.length} external sources come from hosts outside the standard trusted institutional and news list; verify them carefully.`);
+  }
+  const seen = new Set(flags.map((flag) => flag.toLowerCase()));
+  const candidates = [...(result.limitations || [])];
+  const currentLimitation = result.metadata?.current_evidence_limitation;
+  if (currentLimitation) candidates.push(currentLimitation);
+  for (const raw of candidates) {
+    const entry = String(raw || "").trim();
+    if (!entry) continue;
+    if (undated.length && /^Retrieved /.test(entry) && /without publication dates/i.test(entry)) continue;
+    if (/pages attempted;.*thematic diagnostic synthesis complete\.?\s*$/i.test(entry)) continue;
+    if (/distinct URLs? and .* originating publishers? (?:was|were) established/i.test(entry)) continue;
+    const key = entry.replace(/\s+/g, " ").toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    flags.push(entry);
+  }
+  if (result.proposed_context_framing?.confidence === "low") {
+    flags.push("Context framing confidence is low; treat the suggested designation strictly as an analytical lens.");
+  }
+  if (!flags.some((flag) => /no determination of policy applicability/i.test(flag))) {
+    flags.push(NO_DETERMINATION_LINE);
+  }
+  return flags;
+}
+
+function renderFramingParagraph(result) {
+  const framing = result.proposed_context_framing;
+  if (!framing || !FRAMING_LABELS[framing.category]) return null;
+  const rationale = String(framing.rationale || "").trim()
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !/official\s+(?:\w+\s+)?classification/i.test(sentence))
+    .join(" ");
+  const copy = framing.origin === "coordinator_override"
+    ? `The coordinator asked for this review to use the ${FRAMING_OVERRIDE_LABELS[framing.category]} framing. ${rationale} This is a suggested designation to frame the AI analysis, not an official classification.`
+    : `As part of this AI review, the country was assessed as ${FRAMING_LABELS[framing.category]} setting. ${rationale} This is a suggested designation to frame the AI analysis, not an official classification.`;
+  return labelledParagraph("Framing used for this review", copy.replace(/\s+/g, " "), "basis-framing");
+}
+
+function renderBasisAndLimitations(result, number = "") {
+  const section = document.createElement("section");
+  section.id = "sec-basis";
+  section.className = "fr-section basis-limitations-panel";
+  if (number) section.append(renderSectionHeader(number, "Basis and limitations"));
+  else section.append(text("h2", "Basis and limitations", "fr-h2c"));
+  const externalSources = externalSourcesOf(result);
+
+  const framing = renderFramingParagraph(result);
+  if (framing) section.append(framing);
+
+  section.append(text("h3", "Documents reviewed", "ev-section-hd"));
+  const cov = result.document_coverage;
+  if (cov) {
+    section.append(
+      labelledParagraph("Primary draft", cov.primary_document || "None recorded", "coverage-primary"),
+      labelledParagraph("Accompanying package", cov.package_documents?.join(", ") || "None supplied", "coverage-package"),
+      labelledParagraph("Contextual documents", cov.context_documents?.join(", ") || "None supplied", "coverage-context"),
+    );
+    if (cov.coverage_note) section.append(labelledParagraph("Coverage note", cov.coverage_note, "coverage-note"));
+  }
+
+  section.append(text("h3", "External public sources", "ev-section-hd"));
+  if (externalSources.length) {
+    const list = document.createElement("ol");
+    list.className = "ev-source-list";
+    for (const item of externalSources) {
+      const li = document.createElement("li");
+      const pub = item.source_publisher || "Public source";
+      const title = item.source_title || item.source_url || "External article";
+      li.append(text("strong", `${pub}: `));
+      if (item.source_url) {
+        const a = document.createElement("a");
+        a.href = item.source_url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = title;
+        li.append(a);
+      } else {
+        li.append(text("span", title));
+      }
+      li.append(text("span", item.source_date ? ` (${item.source_date})` : " (date unavailable)", "ev-source-meta"));
+      list.append(li);
+    }
+    section.append(list);
+  } else {
+    section.append(text("p", "No external public web sources were retained for this review; analysis draws on submitted documents.", "helper"));
+  }
+
+  section.append(text("h3", "Points to bear in mind", "ev-section-hd"));
+  const flagList = document.createElement("ul");
+  flagList.className = "ev-flag-list";
+  for (const flag of basisFlags(result, externalSources)) {
+    const item = document.createElement("li");
+    item.className = "ev-flag-item";
+    item.append(renderNarrative(flag));
+    flagList.append(item);
+  }
+  section.append(flagList);
+  return section;
 }
 
 function renderDetailedAnalysis(result) {
   return renderDetailedAnalysisView(result, true);
 }
 
-function renderDetailedAnalysisView(result, includeDisclosurePanels = true) {
+function renderDetailedAnalysisView(result, includeBasis = true) {
   const anchorIds = priorityAreaAnchorIds(result);
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
+  const docType = reportDocType(result);
+  if (result.core_findings?.length) {
+    const sections = [
+      ["sec-overall", "Overall assessment"],
+      ["sec-fit", "Fit with the country's fragility context and the FCV Strategy"],
+      ["sec-questions", "Assessment against the four review questions"],
+    ];
+    if (result.corporate_checkpoints) sections.push(["sec-corporate", "Corporate checkpoints"]);
+    sections.push(["sec-priorities", `Priority measures to strengthen the draft ${docType}`]);
+    if (result.cmu_downstream_notes?.length) {
+      sections.push(["sec-cmu", "Before the meeting and for operations"]);
+    }
+    if (includeBasis) sections.push(["sec-basis", "Basis and limitations"]);
+    const numbers = new Map(sections.map(([id], index) => [id, String(index + 1).padStart(2, "0")]));
+    const toc = document.createElement("nav");
+    toc.className = "fr-toc";
+    toc.setAttribute?.("aria-label", "Sections");
+    for (const [id, label] of sections) {
+      const anchor = document.createElement("a");
+      anchor.href = "#" + id;
+      anchor.textContent = `${numbers.get(id)} ${label}`;
+      toc.append(anchor);
+    }
+    fragment.append(toc);
+    const header = (id, title) => renderSectionHeader(numbers.get(id), title);
+
+    const overallSec = document.createElement("section");
+    overallSec.id = "sec-overall";
+    overallSec.className = "fr-section";
+    overallSec.append(
+      header("sec-overall", "Overall assessment"),
+      renderNarrative(result.overall_read, "overall-read"),
+    );
+    fragment.append(overallSec);
+
+    const fitSec = document.createElement("section");
+    fitSec.id = "sec-fit";
+    fitSec.className = "fr-section";
+    fitSec.append(
+      header("sec-fit", "Fit with the country's fragility context and the FCV Strategy"),
+      renderReadoutBlock(
+        `How well does the draft ${docType} respond to the RRA and current FCV dynamics?`,
+        result.alignment_readout,
+      ),
+      renderReadoutBlock(
+        `How does the draft ${docType} contribute to current FCV Strategy priorities?`,
+        result.strategy_readout,
+      ),
+    );
+    fragment.append(fitSec);
+
+    const qSec = document.createElement("section");
+    qSec.id = "sec-questions";
+    qSec.className = "fr-section";
+    qSec.append(
+      header("sec-questions", "Assessment against the four review questions"),
+      renderCoreFindings(result),
+    );
+    fragment.append(qSec);
+
+    if (result.corporate_checkpoints) {
+      const corpSec = document.createElement("section");
+      corpSec.id = "sec-corporate";
+      corpSec.className = "fr-section";
+      corpSec.append(
+        header("sec-corporate", "Corporate checkpoints"),
+        renderCorporateCheckpoints(result),
+      );
+      fragment.append(corpSec);
+    }
+
+    const pSec = document.createElement("section");
+    pSec.id = "sec-priorities";
+    pSec.tabIndex = -1;
+    pSec.className = "fr-section";
+    const priorityLeadIn = resolveSegue(result, "priority_measures");
+    pSec.append(header("sec-priorities", `Priority measures to strengthen the draft ${docType}`));
+    if (priorityLeadIn) pSec.append(renderSegue(priorityLeadIn));
+    pSec.append(renderPriorityAreas(result, anchorIds));
+    fragment.append(pSec);
+
+    if (result.cmu_downstream_notes?.length) {
+      const cmuSec = document.createElement("section");
+      cmuSec.id = "sec-cmu";
+      cmuSec.className = "fr-section";
+      cmuSec.append(
+        header("sec-cmu", "Before the meeting and for operations"),
+        renderCmuDownstreamNotes(result),
+      );
+      fragment.append(cmuSec);
+    }
+    fragment.append(renderPriorComments(result));
+    if (includeBasis) fragment.append(renderBasisAndLimitations(result, numbers.get("sec-basis")));
+    return fragment;
+  }
   fragment.append(
     text("h2", "Overall assessment"),
     renderNarrative(result.overall_read, "overall-read"),
-    renderReadoutPanel(
+    renderReadoutBlock(
       "How well does the CPF respond to the RRA and current FCV dynamics?",
       result.alignment_readout,
-      "readout-panel-rra",
     ),
     renderRraAssessments(result),
-    renderReadoutPanel(
+    renderReadoutBlock(
       "How does the CPF contribute to current FCV Strategy priorities?",
       result.strategy_readout,
-      "readout-panel-strategy",
     ),
     renderStrategyAssessments(result),
     renderPriorityAreas(result, anchorIds),
   );
-  if (includeDisclosurePanels) fragment.append(renderBasisAndLimitations(result));
+  if (includeBasis) fragment.append(renderBasisAndLimitations(result));
   return fragment;
 }
+
 function inferDocumentType(primaryDocumentName) {
   const name = primaryDocumentName || "";
   const hasCen = /(^|[^a-z0-9])cen([^a-z0-9]|$)/i.test(name);
@@ -1033,7 +1503,7 @@ function setResultView(view) {
     tab.setAttribute("aria-selected", String(isSelected));
     tab.tabIndex = isSelected ? 0 : -1;
     tab.classList.toggle("is-active", isSelected);
-    panel.hidden = !isSelected;
+    if (panel) panel.hidden = !isSelected;
   }
 }
 
@@ -1077,6 +1547,7 @@ function renderEvidenceStatus(result) {
 }
 
 function renderResult(result) {
+  currentReviewResult = result;
   if (summaryPanel === detailedPanel) {
     results.replaceChildren(renderFiveMinuteReadout(result), renderDetailedAnalysisView(result, true));
   } else {
@@ -1086,8 +1557,10 @@ function renderResult(result) {
   const country = countryInput.value.trim();
   const documentType = inferDocumentType(result.document_coverage.primary_document);
   const reviewStage = result.metadata?.review_stage;
-  const stage = reviewStage ? " - " + reviewStage.replaceAll("_", " ") : "";
-  resultTitle.textContent = [country, documentType, "FCV review"].filter(Boolean).join(" ");
+  const stage = reviewStage
+    ? " - " + (REVIEW_STAGE_LABELS[reviewStage] || reviewStage.replaceAll("_", " "))
+    : "";
+  resultTitle.textContent = [country, documentType, "review"].filter(Boolean).join(" ");
   resultContext.textContent = `${result.document_coverage.primary_document}${stage}`;
   setResultView("summary");
   showResults();
@@ -1099,7 +1572,12 @@ function renderAssistantMessage(role, content) {
   const message = document.createElement("article");
   message.className = `assistant-message assistant-message-${role}`;
   message.setAttribute("data-assistant-role", role);
-  message.textContent = `${role === "user" ? "You" : "Assistant"}: ${content}`;
+  const label = role === "user" ? "Your question" : "CPF Screener";
+  if (content) {
+    message.append(text("span", label, "assistant-role"), renderNarrative(content));
+  } else {
+    message.textContent = `${label}: `;
+  }
   assistantConversation.append(message);
   return message;
 }
@@ -1109,24 +1587,14 @@ function setAssistantStatus(message) {
   assistantStatus.hidden = !message;
 }
 
-function prefillAssistant(event) {
-  const suggestion = event.currentTarget || event.target;
-  const prompt = suggestion?.dataset?.assistantPrompt
-    || suggestion?.getAttribute?.("data-assistant-prompt")
-    || "";
-  assistantInput.value = prompt;
-  assistantInput.focus();
-}
-
 function renderAssistantHistory(history) {
+  latestAssistantHistory = Array.isArray(history) ? history : [];
   assistantConversation.replaceChildren();
-  for (const item of history) {
-    if (
-      item && (item.role === "user" || item.role === "assistant")
-      && typeof item.content === "string" && item.content.trim()
-    ) {
-      renderAssistantMessage(item.role, item.content);
-    }
+  const visible = latestAssistantHistory.filter(
+    item => item?.content?.trim() && !/^Dear colleagues[,\s]/i.test(item.content.trim()),
+  );
+  for (const item of visible.slice(-6)) {
+    renderAssistantMessage(item.role === "user" ? "user" : "assistant", item.content);
   }
 }
 
@@ -1137,7 +1605,7 @@ async function loadAssistantHistory() {
   assistantSend.disabled = true;
   assistantConversation.setAttribute("aria-busy", "true");
   try {
-    const response = await fetch(`/api/reviews/${requestedAssessmentId}/assistant`);
+    const response = await fetch(appUrl(`/api/reviews/${requestedAssessmentId}/assistant`));
     if (requestedAssessmentId !== assessmentId || historyEpoch !== assistantHistoryEpoch) return;
     if (!response.ok) {
       if (response.status === 410) setAssistantStatus("This review session has expired. Start a new review to continue.");
@@ -1153,7 +1621,7 @@ async function loadAssistantHistory() {
     setAssistantStatus("");
   } catch (_error) {
     if (requestedAssessmentId === assessmentId && historyEpoch === assistantHistoryEpoch) {
-      setAssistantStatus("The follow-on assistant is unavailable right now. Try again in a moment.");
+      setAssistantStatus("Previous responses are unavailable right now. Try again in a moment.");
     }
   } finally {
     if (
@@ -1214,16 +1682,19 @@ async function sendAssistantMessage(event) {
   assistantSend.disabled = true;
   assistantConversation.setAttribute("aria-busy", "true");
   setAssistantStatus("");
+  assistantConversation.replaceChildren();
   renderAssistantMessage("user", message);
   const assistantMessage = renderAssistantMessage("assistant", "");
   let responseText = "";
   let completed = false;
   let failed = false;
+  let responseAction = "answer";
   try {
-    const response = await fetch(`/api/reviews/${requestAssessmentId}/assistant`, {
+    if (requestAssessmentId !== assessmentId || requestEpoch !== assistantRequestEpoch) return;
+    const response = await fetch(appUrl(`/api/reviews/${requestAssessmentId}/assistant`), {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({message}),
+      body: JSON.stringify({message, mode: "query"}),
     });
     if (!response.ok) throw new Error("Assistant request failed.");
     await consumeAssistantStream(response, (eventName, data) => {
@@ -1232,13 +1703,16 @@ async function sendAssistantMessage(event) {
         || requestEpoch !== assistantRequestEpoch
         || failed
       ) return;
-      if (eventName === "chunk" && typeof data?.text === "string") {
+      if (eventName === "action" && typeof data?.action === "string") {
+        responseAction = data.action;
+        assistantMessage.hidden = responseAction !== "answer";
+      } else if (eventName === "chunk" && typeof data?.text === "string") {
         responseText += data.text;
-        assistantMessage.textContent = `Assistant: ${responseText}`;
+        assistantMessage.textContent = `CPF Screener: ${responseText}`;
       } else if (eventName === "error" || eventName === "parse_error") {
         failed = true;
         assistantMessage.remove();
-        setAssistantStatus("The assistant could not complete that response. Please try again.");
+        setAssistantStatus("The request could not be completed. Please try again.");
       } else if (eventName === "done") {
         completed = true;
       }
@@ -1246,6 +1720,21 @@ async function sendAssistantMessage(event) {
     if (!completed || !responseText) throw new Error("Assistant response incomplete.");
     if (requestAssessmentId === assessmentId && requestEpoch === assistantRequestEpoch) {
       assistantInput.value = "";
+      if (responseAction === "answer") {
+        assistantMessage.replaceChildren(text("span", "CPF Screener", "assistant-role"), renderNarrative(responseText));
+        latestAssistantHistory = [...latestAssistantHistory, {role: "user", content: message}, {role: "assistant", content: responseText}];
+      } else if (responseAction === "correct_review") {
+        assistantConversation.replaceChildren();
+        if (message.length > 2000) {
+          assistantInput.value = message;
+          setAssistantStatus("Keep an assessment correction within 2,000 characters.");
+        } else {
+          assistantInput.value = message;
+          await updateAssessment(message);
+        }
+      } else {
+        assistantMessage.replaceChildren(text("span", "CPF Screener", "assistant-role"), renderNarrative(responseText));
+      }
     }
   } catch (_error) {
     if (
@@ -1254,7 +1743,7 @@ async function sendAssistantMessage(event) {
       && requestEpoch === assistantRequestEpoch
     ) {
       assistantMessage.remove();
-      setAssistantStatus("The assistant could not complete that response. Please try again.");
+      setAssistantStatus("The request could not be completed. Please try again.");
     }
   } finally {
     if (requestAssessmentId === assessmentId && requestEpoch === assistantRequestEpoch) {
@@ -1265,9 +1754,6 @@ async function sendAssistantMessage(event) {
   }
 }
 
-for (const suggestion of assistantSuggestions) {
-  suggestion.addEventListener("click", prefillAssistant);
-}
 assistantForm.addEventListener("submit", sendAssistantMessage);
 
 function isActiveSource(source) {
@@ -1310,16 +1796,16 @@ async function restoreSavedReview() {
   showProgress();
   progressMessage.textContent = "Restoring the saved review";
   try {
-    const resultUrl = `/api/reviews/${requestedAssessmentId}/result`;
+    const resultUrl = appUrl(`/api/reviews/${requestedAssessmentId}/result`);
     const response = await fetch(resultUrl);
     if (!isCurrentOperation(operation) || requestedAssessmentId !== assessmentId) return;
     if (response.status === 202) {
-      watchEvents(`/api/reviews/${requestedAssessmentId}/events`, resultUrl, operation);
+      watchEvents(appUrl(`/api/reviews/${requestedAssessmentId}/events`), resultUrl, operation);
       return;
     }
     if (response.status === 410) {
-      sessionStorage.removeItem("cpf_fcv_assessment_id");
-      sessionStorage.removeItem("cpf_fcv_country");
+      sessionStorage.removeItem(assessmentStorageKey);
+      sessionStorage.removeItem(countryStorageKey);
       assessmentId = "";
       showLanding("This saved review expired. Upload again.");
       return;
@@ -1428,7 +1914,7 @@ form.addEventListener("submit", async (event) => {
   showProgress();
   progressMessage.textContent = "Uploading and validating";
   try {
-    const response = await fetch("/api/reviews", {
+    const response = await fetch(appUrl("/api/reviews"), {
       method: "POST",
       body: new FormData(form),
     });
@@ -1440,8 +1926,8 @@ form.addEventListener("submit", async (event) => {
     const created = await response.json();
     if (!isCurrentOperation(operation)) return;
     assessmentId = created.assessment_id;
-    sessionStorage.setItem("cpf_fcv_country", countryInput.value.trim());
-    sessionStorage.setItem("cpf_fcv_assessment_id", assessmentId);
+    sessionStorage.setItem(countryStorageKey, countryInput.value.trim());
+    sessionStorage.setItem(assessmentStorageKey, assessmentId);
     watchEvents(created.event_url, created.result_url, operation);
   } catch (_error) {
     if (!isCurrentOperation(operation)) return;
@@ -1455,7 +1941,7 @@ async function retryResearch() {
   retryResearchButton.disabled = true;
   researchRecoveryMessage.textContent = "Restarting current-country research using the uploaded package held in this temporary session.";
   try {
-    const response = await fetch(`/api/reviews/${assessmentId}/retry-research`, {
+    const response = await fetch(appUrl(`/api/reviews/${assessmentId}/retry-research`), {
       method: "POST",
     });
     if (!isCurrentOperation(operation)) return;
@@ -1480,22 +1966,18 @@ async function retryResearch() {
 
 retryResearchButton.addEventListener("click", retryResearch);
 
-submitCorrection.addEventListener("click", async () => {
-  const correction = document.querySelector("#correction-text").value.trim();
-  if (!correction || !assessmentId || resetPending || submitCorrection.disabled) return;
+async function updateAssessment(correction) {
+  const requestedId = assessmentId;
   const operation = ++operationEpoch;
-  submitCorrection.disabled = true;
+  assistantSend.disabled = true;
   try {
-    const response = await fetch(`/api/reviews/${assessmentId}/corrections`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
+    if (!isCurrentOperation(operation) || requestedId !== assessmentId) return;
+    const response = await fetch(appUrl(`/api/reviews/${requestedId}/corrections`), {
+      method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text: correction}),
     });
     if (!isCurrentOperation(operation)) return;
-    if (!response.ok) {
-      showRecoverableFailure("The correction could not be applied. Return to intake and try again.");
-      return;
-    }
+    if (!response.ok) throw new Error("Assessment update unavailable.");
     const child = await response.json();
     if (!isCurrentOperation(operation)) return;
     assistantRequestEpoch += 1;
@@ -1503,18 +1985,20 @@ submitCorrection.addEventListener("click", async () => {
     assistantStreaming = false;
     assistantSend.disabled = true;
     assistantConversation.setAttribute("aria-busy", "false");
+    assistantInput.value = "";
     assessmentId = child.assessment_id;
-    sessionStorage.setItem("cpf_fcv_assessment_id", assessmentId);
+    sessionStorage.setItem(assessmentStorageKey, assessmentId);
     showProgress();
-    progressMessage.textContent = "User-provided correction saved; rerun requested.";
+    progressMessage.textContent = "Context or correction saved; updating the assessment.";
     watchEvents(child.event_url, child.result_url, operation);
   } catch (_error) {
-    if (!isCurrentOperation(operation)) return;
-    showRecoverableFailure("The correction could not be applied. Return to intake and try again.");
+    if (isCurrentOperation(operation)) {
+      setAssistantStatus("The assessment could not be updated. Your request remains available.");
+    }
   } finally {
-    if (!corrections.hidden) submitCorrection.disabled = false;
+    if (requestedId === assessmentId) assistantSend.disabled = false;
   }
-});
+}
 
 function clearDownloadError() {
   if (!downloadError) return;
@@ -1547,11 +2031,11 @@ function downloadErrorMessage(status) {
   return "The document could not be downloaded. The results page remains available; try again.";
 }
 
-async function downloadDocx(summary = false) {
+async function downloadDocx() {
   if (!assessmentId) return;
   clearDownloadError();
   try {
-    const response = await fetch(`/api/reviews/${assessmentId}/export.docx${summary ? "?view=summary" : ""}`);
+    const response = await fetch(appUrl(`/api/reviews/${assessmentId}/export.docx`));
     if (!response.ok || response.status === 202) {
       showDownloadError(downloadErrorMessage(response.status));
       return;
@@ -1560,7 +2044,7 @@ async function downloadDocx(summary = false) {
     const objectUrl = URL.createObjectURL(blob);
     const downloadLink = document.createElement("a");
     downloadLink.href = objectUrl;
-    downloadLink.download = summary ? "CPF-FCV-Five-Minute-Readout.docx" : "CPF-FCV-Review.docx";
+    downloadLink.download = "CPF-FCV-Review.docx";
     document.body.append(downloadLink);
     try {
       downloadLink.click();
@@ -1574,7 +2058,100 @@ async function downloadDocx(summary = false) {
 }
 
 document.querySelector("#export-docx").addEventListener("click", () => downloadDocx());
-document.querySelector("#export-readout-docx")?.addEventListener("click", () => downloadDocx(true));
+
+function saveSessionJson() {
+  if (!currentReviewResult) return;
+  clearDownloadError();
+  const {
+    evidence_by_id: evidenceById = {},
+    prior_comment_report: priorCommentReport = null,
+    hydrated_referrals: _hydratedReferrals,
+    peer_email: _peerEmail,
+    email_text: _emailText,
+    email_edited: _emailEdited,
+    email_stale: _emailStale,
+    email_error: _emailError,
+    email_fallback: _emailFallback,
+    prior_comment_error: _priorCommentError,
+    assistant_history: _assistantHistory,
+    ...cleanResult
+  } = currentReviewResult;
+  const payload = {
+    format: "cpf-screener-session",
+    version: 1,
+    saved_at: new Date().toISOString(),
+    country: countryInput.value.trim(),
+    result: cleanResult,
+    evidence_by_id: evidenceById,
+    prior_comment_report: priorCommentReport,
+    assistant_history: latestAssistantHistory,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"});
+  const url = URL.createObjectURL(blob);
+  const slug = (countryInput.value.trim() || "cpf-screener")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "review";
+  const datePart = new Date().toISOString().slice(0, 10);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `cpf-screener-session-${datePart}-${slug}.json`;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function importSavedSessionFile(file) {
+  if (!file) return;
+  clearDownloadError();
+  try {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw);
+    const response = await fetch(appUrl("/api/reviews/import-session"), {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(parsed),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.assessment_id || !payload.result) {
+      throw new Error(payload.error || "Saved session file could not be loaded.");
+    }
+    assessmentId = payload.assessment_id;
+    sessionStorage.setItem(assessmentStorageKey, assessmentId);
+    if (payload.country) {
+      countryInput.value = payload.country;
+      sessionStorage.setItem(countryStorageKey, payload.country);
+    } else {
+      countryInput.value = "";
+      sessionStorage.removeItem(countryStorageKey);
+    }
+    renderResult(payload.result);
+    if (Array.isArray(payload.result.assistant_history)) {
+      renderAssistantHistory(payload.result.assistant_history);
+    }
+  } catch (error) {
+    const msg = error?.message || "Saved session file could not be loaded.";
+    if (results.hidden) {
+      showLanding(msg);
+    } else {
+      showDownloadError(msg);
+    }
+  }
+}
+
+saveSessionButton?.addEventListener("click", saveSessionJson);
+for (const btn of [loadSessionButton, landingLoadSessionButton]) {
+  btn?.addEventListener("click", () => loadSessionInput?.click());
+}
+loadSessionInput?.addEventListener("change", () => {
+  const file = loadSessionInput.files?.[0];
+  loadSessionInput.value = "";
+  if (file) void importSavedSessionFile(file);
+});
 
 async function resetReview() {
   if (resetPending) return;
@@ -1583,9 +2160,11 @@ async function resetReview() {
   resetPending = true;
   activeEventSource?.close();
   activeEventSource = undefined;
-  sessionStorage.removeItem("cpf_fcv_assessment_id");
-  sessionStorage.removeItem("cpf_fcv_country");
+  sessionStorage.removeItem(assessmentStorageKey);
+  sessionStorage.removeItem(countryStorageKey);
   assessmentId = "";
+  currentReviewResult = null;
+  latestAssistantHistory = [];
   if (summaryPanel === detailedPanel) {
     results.replaceChildren();
   } else {
@@ -1593,7 +2172,7 @@ async function resetReview() {
     detailedPanel.replaceChildren();
   }
   resultContext.textContent = "";
-  resultTitle.textContent = "CPF / CEN FCV review";
+  resultTitle.textContent = "CPF / CEN review";
   assistantConversation.replaceChildren();
   assistantInput.value = "";
   setAssistantStatus("");
@@ -1615,15 +2194,12 @@ async function resetReview() {
   detectionPending = false;
   countryRequiresConfirmation = false;
   updateSubmitState();
-  document.querySelector("#correction-text").value = "";
-  corrections.hidden = true;
   actions.hidden = true;
-  submitCorrection.disabled = true;
   showLanding();
   let purgeConfirmed = !assessmentToPurge;
   try {
     if (assessmentToPurge) {
-      const response = await fetch(`/api/reviews/${assessmentToPurge}`, {method: "DELETE"});
+      const response = await fetch(appUrl(`/api/reviews/${assessmentToPurge}`), {method: "DELETE"});
       purgeConfirmed = response.ok;
     }
   } catch (_error) {
@@ -1657,10 +2233,93 @@ if (window.__CPF_FCV_REVIEWER_TEST__) {
     renderFiveMinuteReadout,
     renderDetailedAnalysis,
     splitNarrativeIntoChunks,
+    renderNarrative,
     loadAssistantHistory,
-    prefillAssistant,
     sendAssistantMessage,
+    updateAssessment,
     renderAssistantMessage,
     restoreSavedReview,
   };
 }
+
+function renderCoreFindings(result) {
+  const section = document.createElement("section");
+  section.className = "core-findings";
+  for (const [index, finding] of (result.core_findings || []).entries()) {
+    const item = document.createElement("section");
+    item.className = "core-finding";
+    const questionText = (
+      CORE_QUESTION_EXPLANATIONS[finding.question] || CORE_QUESTION_LABELS[finding.question] || finding.question
+    );
+    item.append(
+      text("h3", `${index + 1}. ${questionText}`, "core-finding-question"),
+      renderNarrative(finding.assessment),
+    );
+    section.append(item);
+  }
+  return section;
+}
+
+const TRUSTED_HOST_SUFFIXES = [
+  "worldbank.org", "un.org", "undp.org", "unep.org", "unhcr.org", "unicef.org",
+  "unocha.org", "reliefweb.int", "wfp.org", "fao.org", "iom.int", "who.int",
+  "ipcinfo.org", "ohchr.org", "unhabitat.org", "unwomen.org", "unfpa.org",
+  "unesco.org", "unodc.org", "ilo.org", "undrr.org", "imf.org", "oecd.org",
+  "afdb.org", "adb.org", "iadb.org", "ifad.org", "ebrd.com", "eib.org",
+  "isdb.org", "aiib.org", "au.int", "ecowas.int", "europa.eu", "igad.int",
+  "sadc.int", "oas.org", "crisisgroup.org", "acleddata.com", "acaps.org",
+  "fews.net", "internal-displacement.org", "hrw.org", "amnesty.org",
+  "issafrica.org", "africacenter.org", "afrobarometer.org", "bti-project.org",
+  "freedomhouse.org", "transparency.org", "chathamhouse.org", "usip.org",
+  "sipri.org", "odi.org", "brookings.edu", "csis.org", "iiss.org",
+  "carnegieendowment.org", "clingendael.org", "saferworld-global.org",
+  "saferworld.org.uk", "interpeace.org", "prio.org", "cgdev.org",
+  "globalr2p.org", "icrc.org", "ifrc.org", "msf.org", "rescue.org",
+  "thenewhumanitarian.org", "globalinitiative.net", "insightcrime.org",
+  "idea.int", "reuters.com", "apnews.com", "afp.com", "bbc.com", "bbc.co.uk",
+  "aljazeera.com", "france24.com", "dw.com", "theguardian.com", "ft.com",
+  "nytimes.com", "washingtonpost.com", "economist.com", "bloomberg.com",
+  "allafrica.com", "rfi.fr", "lemonde.fr", "elpais.com", "africanews.com",
+  "devex.com", "cnn.com", "npr.org",
+];
+
+function isStandardTrustedUrl(rawUrl) {
+  if (!rawUrl) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    if (TRUSTED_HOST_SUFFIXES.some((d) => host === d || host.endsWith("." + d))) return true;
+    return /\.(?:gov|gouv|go|gob|gv)(?:\.[a-z]{2})?$/.test(host)
+      || /\.(?:edu(?:\.[a-z]{2})?|ac\.[a-z]{2})$/.test(host);
+  } catch (_error) {
+    return false;
+  }
+}
+
+function renderPriorComments(result) {
+  const report = result.prior_comment_report;
+  if (!report?.checks?.length && !result.prior_comment_error) {
+    return document.createElement("section");
+  }
+  const body = document.createElement("div");
+  body.className = "fr-disc-body";
+  if (result.prior_comment_error) {
+    body.append(text("p", "Some earlier comments could not be checked. The independent findings remain available.", "helper"));
+  }
+  for (const check of report?.checks || []) {
+    body.append(
+      text("h3", check.comment_label),
+      renderNarrative(check.assessment),
+      labelledParagraph("Follow-through", assessmentValueLabel(check.status), "helper"),
+    );
+  }
+  if (report?.coverage_note) body.append(renderNarrative(report.coverage_note, "helper"));
+  return renderDisclosure("Earlier comments: follow-through", "fr-disc", body);
+}
+
+const sessionKeepalive = window.setInterval?.(() => {
+  if (!assessmentId || document.visibilityState === "hidden") return;
+  fetch(appUrl("/health"), { cache: "no-store" }).catch(() => {});
+}, 90000);
+window.addEventListener?.("beforeunload", () => {
+  window.clearInterval?.(sessionKeepalive);
+});

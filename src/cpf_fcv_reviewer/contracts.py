@@ -323,6 +323,137 @@ class FCVStrategyAssessment(FrozenModel):
         return self
 
 
+class CoreQuestion(StrEnum):
+    DRIVERS_PRIORITIES = "drivers_priorities"
+    ACTIONS_COMMITMENT = "actions_commitment"
+    PROGRAM_IMPLICATIONS = "program_implications"
+    IF_THEN_CALIBRATION = "if_then_calibration"
+
+
+class CorporateCheckpoint(FrozenModel):
+    """Qualitative corporate checkpoint observation, never a compliance rating."""
+
+    note: ReviewNarrative = Field(max_length=1200)
+    evidence_ids: tuple[ReviewNarrative, ...] = ()
+
+    @field_validator("note")
+    @classmethod
+    def nonblank_note(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Corporate checkpoint note")
+
+    @field_validator("evidence_ids")
+    @classmethod
+    def nonblank_evidence(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _requires_nonblank_items(value, "Corporate checkpoint evidence")
+
+
+class CorporateCheckpoints(FrozenModel):
+    ida21_fcv_policy_commitment: CorporateCheckpoint
+    fcv_envelope_alignment: CorporateCheckpoint
+
+
+class SectionSegues(FrozenModel):
+    """Short lead-in sentences for the priority-measure and follow-up sections.
+
+    Since prompt 4.4.0 only ``priority_measures`` and ``cmu_downstream`` are
+    authored and rendered; the other three fields are retained, optional, so
+    earlier saved sessions still validate.
+    """
+
+    rra_and_strategy: str = Field(default="", max_length=900)
+    corporate_checkpoints: str = Field(default="", max_length=900)
+    core_questions: str = Field(default="", max_length=900)
+    priority_measures: ReviewNarrative = Field(max_length=900)
+    cmu_downstream: ReviewNarrative = Field(max_length=900)
+
+    @field_validator("priority_measures", "cmu_downstream")
+    @classmethod
+    def nonblank_segue(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Section segue")
+
+
+class CmuDownstreamNote(FrozenModel):
+    """Behind-the-scenes CMU verification or downstream operational observation."""
+
+    title: ReviewNarrative = Field(max_length=200)
+    note: ReviewNarrative = Field(max_length=1200)
+    category: Literal["cmu_check", "downstream_operations"] = "cmu_check"
+    evidence_ids: tuple[ReviewNarrative, ...] = ()
+
+    @field_validator("title", "note")
+    @classmethod
+    def nonblank_text(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "CMU downstream note")
+
+    @field_validator("evidence_ids")
+    @classmethod
+    def nonblank_evidence(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _requires_nonblank_items(value, "CMU downstream note evidence")
+
+
+class CoreFinding(FrozenModel):
+    question: CoreQuestion
+    assessment: ReviewNarrative = Field(max_length=5000)
+    summary: str = Field(default="", max_length=900)
+    basis: Literal["assessed", "limited"]
+    evidence_ids: tuple[ReviewNarrative, ...] = ()
+    priority_area_ids: tuple[ReviewNarrative, ...] = ()
+
+    @field_validator("assessment")
+    @classmethod
+    def nonblank_assessment(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Core finding")
+
+    @field_validator("evidence_ids", "priority_area_ids")
+    @classmethod
+    def nonblank_references(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _requires_nonblank_items(value, "Core finding references")
+
+    @model_validator(mode="after")
+    def requires_assessment_evidence(self) -> CoreFinding:
+        if self.basis == "assessed" and not self.evidence_ids:
+            raise ValueError("An assessed core finding requires evidence.")
+        return self
+
+
+class ContextFraming(FrozenModel):
+    """A proposed analytical framing, never an official country classification."""
+
+    category: Literal[
+        "in_crisis", "in_transition", "conflict_affected", "at_risk", "undetermined"
+    ]
+    rationale: ReviewNarrative = Field(max_length=800)
+    confidence: AssessmentConfidence
+    evidence_ids: tuple[ReviewNarrative, ...] = ()
+    origin: Literal["model_proposed", "coordinator_override"] = "model_proposed"
+
+    @field_validator("rationale")
+    @classmethod
+    def nonblank_rationale(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Framing rationale")
+
+    @field_validator("evidence_ids")
+    @classmethod
+    def nonblank_evidence(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _requires_nonblank_items(value, "Framing evidence")
+
+    @model_validator(mode="after")
+    def requires_proposal_evidence(self) -> ContextFraming:
+        if (
+            self.category != "undetermined" and self.origin == "model_proposed"
+            and not self.evidence_ids
+        ):
+            raise ValueError("A proposed context framing requires evidence.")
+        return self
+
+
+class RecommendationDestination(StrEnum):
+    CPF_TEXT = "cpf_text"
+    RESULTS_FRAMEWORK = "results_framework"
+    MEETING_RECORD = "meeting_record"
+    ANNUAL_BUSINESS_PLANNING = "annual_business_planning"
+
+
 class RecommendationScale(StrEnum):
     PREPARATION_PRIORITY = "preparation_priority"
     SUBSTANTIVE_REVISION = "substantive_revision"
@@ -358,6 +489,35 @@ class PriorityArea(FrozenModel):
     sensitivity: SensitivityCategory
     gap_locus: GapLocus
     comment_reference: str | None = None
+    destination: RecommendationDestination = RecommendationDestination.CPF_TEXT
+    issue_kind: Literal["explanation", "program_design"] = "explanation"
+    readout_summary: str = Field(
+        default="",
+        max_length=600,
+        description=(
+            "One or two sentences for the five-minute readout: the gap in brief "
+            "and the suggested action with its location in the draft."
+        ),
+    )
+    illustrative_wording: str = Field(
+        default="",
+        max_length=900,
+        description=(
+            "Optional short passage in the CPF's own voice showing how the "
+            "suggested edit could read, with [placeholders] for details only the "
+            "team can supply. Empty when sensitivity is withhold."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def withheld_area_has_no_wording(cls, data):
+        # Withheld points are never ready-to-paste, so any wording is dropped.
+        if isinstance(data, dict) and str(data.get("sensitivity", "")) in {
+            "withhold", SensitivityCategory.WITHHOLD
+        }:
+            data = {**data, "illustrative_wording": ""}
+        return data
 
     @field_validator(
         "priority_area_id",
@@ -381,6 +541,33 @@ class PriorityArea(FrozenModel):
         if value is None:
             return None
         return _requires_nonblank_text(value, "Comment reference")
+
+
+class PeerEmailComment(FrozenModel):
+    heading: ReviewNarrative = Field(max_length=200)
+    text: ReviewNarrative = Field(max_length=3000)
+    priority_area_ids: tuple[ReviewNarrative, ...] = Field(min_length=1)
+    tier: Literal["tier_1", "tier_2"] | None = None
+
+    @field_validator("heading", "text")
+    @classmethod
+    def nonblank_text(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Email comment")
+
+    @field_validator("priority_area_ids")
+    @classmethod
+    def nonblank_priority_ids(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _requires_nonblank_items(value, "Email priority references")
+
+
+class PeerEmailDraft(FrozenModel):
+    opening: ReviewNarrative = Field(max_length=1800)
+    comments: tuple[PeerEmailComment, ...] = Field(max_length=10)
+
+    @field_validator("opening")
+    @classmethod
+    def nonblank_opening(cls, value: str) -> str:
+        return _requires_nonblank_text(value, "Email opening")
 
 
 class DocumentCoverage(FrozenModel):
@@ -495,6 +682,11 @@ class ReviewResult(FrozenModel):
     institutional_referral_ids: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
     document_coverage: DocumentCoverage
+    core_findings: tuple[CoreFinding, ...] = ()
+    proposed_context_framing: ContextFraming | None = None
+    corporate_checkpoints: CorporateCheckpoints | None = None
+    cmu_downstream_notes: tuple[CmuDownstreamNote, ...] = ()
+    section_segues: SectionSegues | None = None
 
     @field_validator("overall_read")
     @classmethod
@@ -520,6 +712,11 @@ class ReviewDraft(FrozenModel):
     institutional_referral_ids: tuple[str, ...]
     limitations: tuple[str, ...]
     coverage_note: ReviewNarrative
+    core_findings: tuple[CoreFinding, ...] = ()
+    proposed_context_framing: ContextFraming | None = None
+    corporate_checkpoints: CorporateCheckpoints | None = None
+    cmu_downstream_notes: tuple[CmuDownstreamNote, ...] = ()
+    section_segues: SectionSegues | None = None
 
     @field_validator("overall_read", "coverage_note")
     @classmethod

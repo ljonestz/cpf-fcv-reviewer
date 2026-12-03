@@ -4,10 +4,11 @@ import atexit
 from hashlib import sha256
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 
 from .background import InProcessAssessmentQueue, PersistentAssessmentWorker
 from .config import MAX_UPLOAD_BYTES, build_config
+from .export_docx import ADVISORY_NOTE, RECOMMENDATION_NOTE
 from .persistent_store import SQLiteSessionStore
 from .routes import bp as review_blueprint
 from .runtime import build_runtime_services
@@ -77,30 +78,106 @@ def create_app(
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        return render_template(
+            "index.html",
+            advisory_note=ADVISORY_NOTE,
+            recommendation_note=RECOMMENDATION_NOTE,
+            model_provider=app.config.get("MODEL_PROVIDER", "anthropic"),
+        )
 
     @app.get("/health")
     def health():
         queue = app.extensions["assessment_queue"]
         worker_state = getattr(queue, "worker_state", "not_applicable")
         healthy = worker_state != "stopped"
-        payload = jsonify(
-            status="ok" if healthy else "degraded",
-            release=app.config["APP_RELEASE"],
-            storage=getattr(
+        health_payload = {
+            "status": "ok" if healthy else "degraded",
+            "release": app.config["APP_RELEASE"],
+            "storage": getattr(
                 app.extensions["session_store"], "storage_mode", "volatile"
             ),
-            queue=getattr(queue, "mode", "configured"),
-            worker=worker_state,
-        )
+            "queue": getattr(queue, "mode", "configured"),
+            "worker": worker_state,
+        }
+        if app.config.get("MODEL_PROVIDER", "anthropic") != "anthropic":
+            health_payload["provider"] = app.config["MODEL_PROVIDER"]
+            health_payload["research_provider"] = app.config.get(
+                "RESEARCH_PROVIDER", "mai_google"
+            )
+        payload = jsonify(health_payload)
         # A dead worker leaves every later review queued forever, so the health
         # check must fail and let the platform replace the instance.
         return payload if healthy else (payload, 503)
 
+    @app.post("/api/admin/probe-mai")
+    def probe_mai():
+        if (
+            app.config.get("POSIT_ENABLE_PROBE") is not True
+            or app.config.get("MODEL_PROVIDER") != "mai_posit"
+        ):
+            return jsonify(error="Not found."), 404
+        gateway = app.extensions.get("mai_gateway")
+        if gateway is None:
+            return jsonify(error="mAI gateway is unavailable."), 503
+        body = request.get_json(silent=True)
+        if body is not None and not isinstance(body, dict):
+            return jsonify(error="Invalid probe payload."), 400
+        body = body or {}
+        raw_candidates = body.get("candidates")
+        if raw_candidates is None:
+            candidates = (app.config["MAI_REVIEW_MODEL_ID"],)
+        elif (
+            isinstance(raw_candidates, list)
+            and 1 <= len(raw_candidates) <= 4
+            and all(
+                isinstance(item, str)
+                and item.strip()
+                and item.strip().isascii()
+                and all(ord(ch) >= 32 and ord(ch) != 127 for ch in item.strip())
+                for item in raw_candidates
+            )
+        ):
+            candidates = tuple(dict.fromkeys(item.strip() for item in raw_candidates))
+        else:
+            return jsonify(error="Invalid probe model candidates."), 400
+
+        raw_max_tokens = body.get("max_tokens")
+        if raw_max_tokens is not None and (
+            type(raw_max_tokens) is not int or not (1 <= raw_max_tokens <= 64_000)
+        ):
+            return jsonify(error="Invalid probe max_tokens."), 400
+        sample_query = body.get("sample_query", False)
+        if type(sample_query) is not bool:
+            return jsonify(error="Invalid probe sample_query."), 400
+
+        models = (
+            gateway.probe(candidates, max_tokens=raw_max_tokens)
+            if raw_max_tokens is not None
+            else gateway.probe(candidates)
+        )
+        search_result = None
+        if body.get("probe_search", True):
+            research_gateway = app.extensions.get("mai_research_gateway")
+            if research_gateway is not None:
+                search_result = (
+                    research_gateway.probe_search(sample_query=True)
+                    if sample_query
+                    else research_gateway.probe_search()
+                )
+        return jsonify(
+            provider="mai_posit",
+            models=models,
+            search=search_result,
+        )
+
     return app
 
 
-def create_smoke_app(*, start_background_runs: bool = True) -> Flask:
+def create_smoke_app(
+    *,
+    start_background_runs: bool = True,
+    enable_peer_email_draft: bool = False,
+) -> Flask:
     """Create the explicit, provider-free development smoke application."""
     root = Path(__file__).resolve().parents[2]
     registry = root / "tests" / "fixtures" / "registry_bundle.synthetic.json"
@@ -109,6 +186,7 @@ def create_smoke_app(*, start_background_runs: bool = True) -> Flask:
         "APP_RELEASE": "deterministic-smoke",
         "APP_ENV": "development",
         "SMOKE_MODE": True,
+        "ENABLE_PEER_EMAIL_DRAFT": enable_peer_email_draft,
         "START_BACKGROUND_RUNS": start_background_runs,
         "REGISTRY_BUNDLE_PATH": str(registry),
         "REGISTRY_BUNDLE_SHA256": registry_hash,

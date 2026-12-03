@@ -9,6 +9,12 @@ from typing import Any
 from .contracts import (
     AssessmentConfidence,
     AssessmentStatus,
+    CmuDownstreamNote,
+    ContextFraming,
+    CoreFinding,
+    CoreQuestion,
+    CorporateCheckpoint,
+    CorporateCheckpoints,
     DiagnosticEntry,
     DiagnosticMap,
     DiagnosticMode,
@@ -18,13 +24,17 @@ from .contracts import (
     FCVStrategicShift,
     FCVStrategyAssessment,
     GapLocus,
+    PeerEmailComment,
+    PeerEmailDraft,
     PriorityArea,
     RecommendationScale,
-    RRADriverAssessment,
     ReviewDraft,
     RevisionSummaryItem,
+    RRADriverAssessment,
+    SectionSegues,
     SensitivityCategory,
 )
+from .prior_comments import PriorCommentCheck, PriorCommentReport
 from .research_controller import ResearchMode, ResearchRequest
 from .runtime import build_runtime_services
 
@@ -59,6 +69,22 @@ class SmokeFollowOnGateway:
     """Stream a clearly labelled provider-free response for local UI QA."""
 
     def stream(self, *, review, evidence, history, message):
+        if review.get("follow_on_task") == "query":
+            if "update the assessment" in message.lower():
+                yield "ACTION: correct_review\n"
+                yield f"{SMOKE_MARKER} Updating the assessment using your request."
+                return
+            if message.lower().startswith(("explain", "why", "what")):
+                yield "ACTION: answer\n"
+            else:
+                yield "ACTION: tailor_email\n"
+                yield review.get("current_email", "Dear colleagues,")
+                yield f"\n\n{SMOKE_MARKER} Comments tailored to the request."
+                return
+        if review.get("follow_on_task") == "tailor_email":
+            yield review.get("current_email", "Dear colleagues,")
+            yield f"\n\n{SMOKE_MARKER} Comments tailored to the request."
+            return
         del review, evidence, history, message
         yield f"{SMOKE_MARKER} Draft follow-on response. "
         yield "Use the completed review and cited evidence when refining this text."
@@ -209,6 +235,35 @@ class SmokeModelGateway:
                     ),
                 )
             )
+        if output_type is PeerEmailDraft:
+            priorities = payload["validated_findings"]["priorities"]
+            return PeerEmailDraft(
+                opening=f"{SMOKE_MARKER} Thank you for sharing the draft for review.",
+                comments=tuple(
+                    PeerEmailComment(
+                        heading=area["heading"],
+                        text=area["recommended_action"],
+                        priority_area_ids=(area["priority_area_id"],),
+                    ) for area in priorities
+                ),
+            )
+        if output_type is PriorCommentReport:
+            prior_id = payload["prior_evidence"][0]["evidence_id"]
+            current_ids = tuple(
+                item["evidence_id"] for item in payload["current_evidence"][:1]
+            )
+            return PriorCommentReport(
+                checks=(PriorCommentCheck(
+                    comment_label=f"{SMOKE_MARKER} Earlier delivery comment",
+                    assessment=f"{SMOKE_MARKER} Synthetic follow-through finding.",
+                    status="partly_addressed" if current_ids else "not_assessable",
+                    prior_evidence_ids=(prior_id,),
+                    current_evidence_ids=current_ids,
+                ),),
+                coverage_note=(
+                    f"{SMOKE_MARKER} Earlier comments checked after the independent review."
+                ),
+            )
         if output_type is not ReviewDraft:
             raise ValueError("Smoke model only supports ReviewDraft output.")
         if prompt_name == "repair":
@@ -294,6 +349,75 @@ class SmokeModelGateway:
         )
 
         return ReviewDraft(
+            core_findings=tuple(
+                CoreFinding(
+                    question=question,
+                    assessment=(
+                        f"{SMOKE_MARKER} Synthetic finding for {question.value}; "
+                        "clarify its connection to the program within the selected review stage."
+                    ),
+                    summary=(f"{SMOKE_MARKER} Brief judgment for {question.value}: "
+                             "the program connection needs clarification at this stage."),
+                    basis="assessed",
+                    evidence_ids=cited_ids,
+                    priority_area_ids=("smoke-pa-1",),
+                )
+                for question in CoreQuestion
+            ),
+            proposed_context_framing=ContextFraming(
+                category="at_risk",
+                rationale=f"{SMOKE_MARKER} Proposed prevention framing from synthetic inputs.",
+                confidence=AssessmentConfidence.LOW,
+                evidence_ids=cited_ids,
+            ),
+            corporate_checkpoints=CorporateCheckpoints(
+                ida21_fcv_policy_commitment=CorporateCheckpoint(
+                    note=(
+                        f"{SMOKE_MARKER} Qualitative IDA21 FCV Policy Commitment check: "
+                        "the synthetic primary draft traces key drivers to selective pillars, "
+                        "but results indicators could link adaptation triggers more explicitly."
+                    ),
+                    evidence_ids=cited_ids[:1],
+                ),
+                fcv_envelope_alignment=CorporateCheckpoint(
+                    note=(
+                        f"{SMOKE_MARKER} No FCV Envelope eligibility note was supplied in this "
+                        "synthetic package; coordinate recalibration questions with the FCV "
+                        "Envelope Secretariat if applicable."
+                    ),
+                    evidence_ids=(),
+                ),
+            ),
+            cmu_downstream_notes=(
+                CmuDownstreamNote(
+                    title=f"{SMOKE_MARKER} Confirm pipeline readiness with the country team",
+                    note=(
+                        f"{SMOKE_MARKER} Check with the CMU whether upcoming subnational "
+                        "operations retain citizen-engagement grievance channels at implementation."
+                    ),
+                    category="cmu_check",
+                    evidence_ids=cited_ids[:1],
+                ),
+                CmuDownstreamNote(
+                    title=f"{SMOKE_MARKER} Downstream safeguards sequencing",
+                    note=(
+                        f"{SMOKE_MARKER} Operationalize conflict-sensitive targeting rules during "
+                        "project preparation rather than expanding CPF narrative detail."
+                    ),
+                    category="downstream_operations",
+                    evidence_ids=cited_ids[:1],
+                ),
+            ),
+            section_segues=SectionSegues(
+                priority_measures=(
+                    f"{SMOKE_MARKER} Each measure turns a gap in the synthetic draft CPF into an "
+                    "edit the team could make at this stage, without new operations."
+                ),
+                cmu_downstream=(
+                    f"{SMOKE_MARKER} Some points depend on documents the CMU holds, and some "
+                    "matter more for later operations than for the CPF text."
+                ),
+            ),
             overall_read=(
                 f"{SMOKE_MARKER} The synthetic review completed using only the "
                 "supplied evidence identifiers and synthetic fixture metadata."
@@ -326,6 +450,14 @@ class SmokeModelGateway:
                         "review output and why adaptive delivery matters."
                     ),
                     recommended_action=f"{SMOKE_MARKER} Clarify the delivery logic.",
+                    readout_summary=(
+                        f"{SMOKE_MARKER} The synthetic delivery logic is implicit. Consider "
+                        "stating how delivery adapts where political violence disrupts services."
+                    ),
+                    illustrative_wording=(
+                        f"{SMOKE_MARKER} Where insecurity disrupts services, delivery will shift "
+                        "to [alternative channel] while [responsible team] monitors access."
+                    ),
                     target_locator=locator,
                     recommendation_scale=scale,
                     evidence_ids=cited_ids,
