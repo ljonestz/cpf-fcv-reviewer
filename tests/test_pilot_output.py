@@ -438,6 +438,7 @@ ETHIOPIA_LIKE_LIMITATIONS = (
     "The CLR and PLR were not supplied, so demonstrated commitment could not be compared.",
     "Part or all of this review ran on X because Y had reached its usage limit.",
     "This is an advisory analytical review. It makes no determination on policy applicability, compliance or clearance.",
+    "The note is advisory and qualitative, and makes no policy, compliance, eligibility or classification determination.",
 )
 
 

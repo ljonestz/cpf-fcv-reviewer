@@ -1407,7 +1407,7 @@ const BASIS_STOPWORDS = new Set(("the and for with that this from were was are n
   + "these those would could should while where when there here each what being "
   + "does draft note review").split(" "));
 const BASIS_NEAR_DUPLICATE = 0.6;
-const ABSENCE_RESTATEMENT = /evidence of absence|missing items? (?:are|is) not treated|makes? no determination/i;
+const ABSENCE_RESTATEMENT = /evidence of absence|missing items? (?:are|is) not treated|\bmakes? no\b[^.;]*\bdeterminations?\b/i;
 
 function basisTokens(textValue) {
   const words = String(textValue || "").toLowerCase().match(/[a-z0-9]+/g) || [];

@@ -1247,7 +1247,8 @@ _BASIS_NEAR_DUPLICATE = 0.6
 # The absence rule and the advisory boundary are stated once by the application;
 # drop model restatements.
 _ABSENCE_RESTATEMENT = re.compile(
-    r"evidence of absence|missing items? (?:are|is) not treated|makes? no determination",
+    r"evidence of absence|missing items? (?:are|is) not treated"
+    r"|\bmakes? no\b[^.;]*\bdeterminations?\b",
     re.I,
 )
 
