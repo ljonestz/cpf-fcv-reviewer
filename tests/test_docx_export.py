@@ -454,19 +454,14 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
         styles_xml = ET.fromstring(archive.read("word/styles.xml"))
         numbering_xml = ET.fromstring(archive.read("word/numbering.xml"))
         header_xml = ET.fromstring(archive.read("word/header1.xml"))
-        assert header_xml.find(".//w:shd", ns).attrib[f"{{{w}}}fill"] == "153956"
-        assert header_xml.find(".//w:bottom", ns).attrib[f"{{{w}}}color"] == "13A6A4"
-        assert header_xml.find(".//w:rPr/w:color", ns).attrib[f"{{{w}}}val"] == "FFFFFF"
+        # Project Screener-aligned running header: one light paragraph, cyan
+        # product label, grey rule; no shading, floating objects or text boxes.
+        assert header_xml.find(".//w:shd", ns) is None
+        assert header_xml.find(".//w:bottom", ns).attrib[f"{{{w}}}color"] == "D9DDE3"
+        assert header_xml.find(".//w:rPr/w:color", ns).attrib[f"{{{w}}}val"] == "009FDA"
         assert header_xml.find(".//w:txbxContent", ns) is None
-        header_indent = header_xml.find(".//w:pPr/w:ind", ns)
-        assert header_indent.attrib[f"{{{w}}}left"] == "-1440"
-        assert header_indent.attrib[f"{{{w}}}right"] == "-1440"
-        assert header_indent.attrib[f"{{{w}}}firstLine"] == "1440"
-        header_spacing = header_xml.find(".//w:pPr/w:spacing", ns)
-        assert header_spacing.attrib[f"{{{w}}}before"] == "0"
-        assert header_spacing.attrib[f"{{{w}}}after"] == "0"
-        assert header_spacing.attrib[f"{{{w}}}line"] == "850"
-        assert header_spacing.attrib[f"{{{w}}}lineRule"] == "exact"
+        assert header_xml.find(".//w:tbl", ns) is None
+        assert len(header_xml.findall(".//w:p", ns)) == 1
 
 
     assert document_xml.find(".//w:txbxContent", ns) is None
@@ -474,33 +469,36 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
     assert alignment.attrib[f"{{{w}}}val"] == "left"
     section = document_xml.find(".//w:sectPr", ns)
     header_references = section.findall("w:headerReference", ns)
-    assert [item.attrib[f"{{{w}}}type"] for item in header_references] == ["default"]
+    # Default running header plus the first-page banner; no even-page header.
+    assert sorted(item.attrib[f"{{{w}}}type"] for item in header_references) == [
+        "default", "first",
+    ]
     page_size = section.find("w:pgSz", ns)
     page_margins = section.find("w:pgMar", ns)
     assert page_size.attrib[f"{{{w}}}w"] == "12240"
     assert page_size.attrib[f"{{{w}}}h"] == "15840"
-    assert page_margins.attrib[f"{{{w}}}top"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}right"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}bottom"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}left"] == "1440"
+    assert page_margins.attrib[f"{{{w}}}top"] == "1224"
+    assert page_margins.attrib[f"{{{w}}}right"] == "1296"
+    assert page_margins.attrib[f"{{{w}}}bottom"] == "1152"
+    assert page_margins.attrib[f"{{{w}}}left"] == "1296"
     assert page_margins.attrib[f"{{{w}}}header"] == "0"
-    assert page_margins.attrib[f"{{{w}}}footer"] == "708"
+    assert page_margins.attrib[f"{{{w}}}footer"] == "504"
 
     def style(style_id):
         return styles_xml.find(f".//w:style[@w:styleId='{style_id}']", ns)
 
     normal_spacing = style("Normal").find("w:pPr/w:spacing", ns)
     assert normal_spacing.attrib[f"{{{w}}}after"] == "120"
-    assert normal_spacing.attrib[f"{{{w}}}line"] == "264"
+    assert normal_spacing.attrib[f"{{{w}}}line"] == "276"
     normal_run_properties = style("Normal").find("w:rPr", ns)
     normal_fonts = normal_run_properties.find("w:rFonts", ns)
-    assert normal_fonts.attrib[f"{{{w}}}ascii"] == "Calibri"
-    assert normal_fonts.attrib[f"{{{w}}}hAnsi"] == "Calibri"
-    assert normal_run_properties.find("w:sz", ns).attrib[f"{{{w}}}val"] == "22"
+    assert normal_fonts.attrib[f"{{{w}}}ascii"] == "Arial"
+    assert normal_fonts.attrib[f"{{{w}}}hAnsi"] == "Arial"
+    assert normal_run_properties.find("w:sz", ns).attrib[f"{{{w}}}val"] == "20"
     expected_headings = {
-        "Heading1": ("320", "160", "153956", "32"),
-        "Heading2": ("240", "120", "153956", "26"),
-        "Heading3": ("160", "80", "153956", "24"),
+        "Heading1": ("360", "160", "002244", "30"),
+        "Heading2": ("240", "100", "002244", "22"),
+        "Heading3": ("160", "80", "002244", "21"),
     }
     for style_id, (before, after, color, size) in expected_headings.items():
         heading = style(style_id)
@@ -543,11 +541,12 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
             for abstract in numbering_xml.findall("w:abstractNum", ns)
             if abstract.find("w:nsid", ns) is not None
             and abstract.find("w:nsid", ns).attrib[f"{{{w}}}val"]
-            in {"C0F00001", "C0F00002"}
+            in {"C0F00001", "C0F00002", "C0F00003"}
         }
     }
     assert set(list_num_ids).issubset(custom_num_ids)
-    assert len(custom_num_ids) == 2
+    # Decimal and bullet lists plus the numbered section headings.
+    assert len(custom_num_ids) == 3
 
 
 def test_docx_core_properties_are_neutral_and_match_result_timestamp(make_valid_result):

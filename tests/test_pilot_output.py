@@ -223,7 +223,11 @@ def test_word_export_has_caution_line_labels_close_and_ordered_basis(make_valid_
         "current-002": _current("current-002", url="https://www.worldbank.org/u", title="Uncited", when=None),
     })
     paragraphs = [p.text for p in document.paragraphs]
-    assert paragraphs[paragraphs.index(export_docx.ADVISORY_NOTE) + 1] == export_docx.FIRST_PASS_NOTE
+    cautions = [p for p in paragraphs if "LLMs are not magic" in p]
+    assert cautions == [f"{export_docx.WORD_CAUTION_TITLE} {export_docx.WORD_CAUTION}"]
+    assert export_docx.FIRST_PASS_NOTE in cautions[0]
+    assert export_docx.RECOMMENDATION_NOTE not in paragraphs
+    assert not any(export_docx.MODEL_NOTE in p for p in paragraphs)
     assert "Fit with Yemen's fragility context and the FCV Strategy" in paragraphs
 
     headings = [p for p in document.paragraphs if p.style.name == "Heading 2" and p.text.startswith(("1. Area", "2. Area"))]
@@ -238,7 +242,7 @@ def test_word_export_has_caution_line_labels_close_and_ordered_basis(make_valid_
     assert not any("A CMU check that must not appear." in p for p in paragraphs)
     assert "Before the meeting and for operations" not in paragraphs
 
-    basis = paragraphs[paragraphs.index("Basis and limitations"):]
+    basis = paragraphs[paragraphs.index(export_docx.BASIS_ANNEX_HEADING):]
     order = ["Purpose and boundary.", "Documents reviewed.", "Documents not available.", "Time limits.", "External sources.", "Model note."]
     positions = [next(i for i, p in enumerate(basis) if p.startswith(label)) for label in order]
     assert positions == sorted(positions)

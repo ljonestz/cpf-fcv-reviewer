@@ -1,5 +1,16 @@
 # Project status
 
+## 2026-12-04 Word export aligned with the FCV Project Screener
+
+At the owner's request, the Word note now matches the Project Screener's Word style. The changes:
+- a first-page navy banner with the screener mark, and a light running header;
+- the footer "AI-assisted output - verify before operational use" with Page X of Y;
+- Arial, numbered cyan section headings, and one amber caution panel that replaces the three caution paragraphs;
+- the model-note restatement is dropped, and only the fallback disclosure remains;
+- "Annex A. Basis and limitations" now starts on a new page.
+
+The website is unchanged. Posit is now the default for all tests and deploys, and Render is legacy only.
+
 ## 2026-12-04 Niger and Benin live runs; Basis boundary dedupe
 
 Two more authorised paid runs on `ac8c72d` (Niger Decision Review, Benin ROC/OC, full packages) completed with Word saved. Openers, action-led titles and the stage close met the rules. The one defect: the model's "makes no determination" limitation repeated the boundary in Basis. It is now filtered in Word and on the website. Full suite: 1,945 passed, 1 skipped. Record: `docs/validation/2026-12-04-niger-benin-live-runs.md`. Pushed to GitHub as the squashed branch `feat/posit-pilot-readiness`, without the local history, which mentions internal hosts.

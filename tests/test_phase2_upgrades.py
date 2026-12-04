@@ -308,7 +308,7 @@ def test_docx_includes_phase2_sections_and_omits_email_by_default(make_valid_res
     assert "Draft review comments" not in paragraphs
     assert "Building on the strategic overview" not in text
     assert "Moving from corporate alignment" not in text
-    assert "Basis and limitations" in paragraphs
+    assert "Annex A. Basis and limitations" in paragraphs
     assert "Evidence base and verification flags" not in paragraphs
     assert any(p.startswith("Documents reviewed.") for p in paragraphs)
     assert "Before the meeting and for operations" in paragraphs

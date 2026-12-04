@@ -76,7 +76,7 @@ def test_h1_order_for_core_findings_result(make_valid_result):
         "Corporate checkpoints",
         "Priority measures to strengthen the draft CPF",
         "Before the meeting and for operations",
-        "Basis and limitations",
+        "Annex A. Basis and limitations",
     ]
 
 
@@ -153,7 +153,7 @@ def test_first_sentence_bold_only_for_multi_sentence_body_paragraphs(make_valid_
     wording = next(p for p in doc.paragraphs if p.text.startswith("Illustrative wording"))
     assert not any(run.bold for run in wording.runs[1:])
 
-    basis_at = paragraphs.index("Basis and limitations")
+    basis_at = paragraphs.index("Annex A. Basis and limitations")
     for paragraph in doc.paragraphs[basis_at + 1 :]:
         if paragraph.text.startswith("Documents reviewed."):
             assert [r.text for r in paragraph.runs if r.bold] == ["Documents reviewed. "]
@@ -169,10 +169,10 @@ def test_basis_starts_with_framing_paragraph(make_valid_result):
         evidence_ids=("ev-1",),
     )
     doc, paragraphs = render(core_result(result, proposed_context_framing=framing), evidence)
-    assert paragraphs[paragraphs.index("Basis and limitations") + 1].startswith(
+    assert paragraphs[paragraphs.index("Annex A. Basis and limitations") + 1].startswith(
         "Purpose and boundary."
     )
-    first = paragraphs[paragraphs.index("Basis and limitations") + 2]
+    first = paragraphs[paragraphs.index("Annex A. Basis and limitations") + 2]
     assert first.startswith("Framing used for this review.")
     assert "assessed as an at-risk setting" in first
     assert "not an official classification" in first
@@ -182,7 +182,7 @@ def test_basis_starts_with_framing_paragraph(make_valid_result):
         "category": "conflict_affected", "origin": "coordinator_override",
     })
     _, paragraphs = render(core_result(result, proposed_context_framing=override), evidence)
-    first = paragraphs[paragraphs.index("Basis and limitations") + 2]
+    first = paragraphs[paragraphs.index("Annex A. Basis and limitations") + 2]
     assert "The coordinator asked for this review to use the conflict-affected framing." in first
     assert "not an official classification" in first
 
@@ -217,7 +217,7 @@ def test_framing_caveat_stated_once_when_rationale_repeats_it(make_valid_result)
         evidence_ids=("ev-1",),
     )
     _, paragraphs = render(core_result(result, proposed_context_framing=framing), evidence)
-    first = paragraphs[paragraphs.index("Basis and limitations") + 2]
+    first = paragraphs[paragraphs.index("Annex A. Basis and limitations") + 2]
     assert first.count("official classification") == 1
     assert "points to a prevention setting." in first
     assert "analytical lens only" not in first
@@ -281,7 +281,7 @@ def test_limitations_are_deduplicated_and_telemetry_dropped(make_valid_result):
 def test_no_em_dashes_in_new_basis_text(make_valid_result):
     result, evidence = make_valid_result
     _, paragraphs = render(core_result(result), {**evidence, **_sources(2)})
-    start = paragraphs.index("Basis and limitations")
+    start = paragraphs.index("Annex A. Basis and limitations")
     assert "—" not in "\n".join(paragraphs[start:])
 
 

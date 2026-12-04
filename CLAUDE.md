@@ -27,14 +27,15 @@ The public Render prototype and the future internal ITS version are separate tra
 
 Use **Download Word report** for an active review: `GET /api/reviews/<assessment_id>/export.docx`
 returns the detailed note (the five-minute readout is website-only; `?view=summary` returns 400).
-Word exports end with "Basis and limitations" (framing, documents, sources, deduplicated
-flags) and start with a language-model caution about findings, exact dates and expert
-consultation. Body paragraphs of two or more sentences have a bold first sentence. Keep layouts editable: native
-paragraph styles, left alignment, one-inch margins and no floating text boxes. The
-full-width navy running banner uses one header paragraph with shading, negative
-horizontal indents, zero header distance, exact 42.5-point line height, white text,
-and a teal border. Use only the default header; do not create a separate even-page
-header.
+Word exports match the FCV Project Screener's Word style (the two screeners are linked; keep
+their output styles in step). Page 1 has a full-bleed navy banner (screener mark, "CPF SCREENER",
+country and stage) in the first-page header; later pages carry a light running header and a
+footer reading "AI-assisted output - verify before operational use" with Page X of Y. Arial,
+0.9-inch side margins, numbered cyan section headings via Word numbering, and one amber caution
+panel (the only AI warning in the body). "Annex A. Basis and limitations" starts on a new page
+(framing, documents, sources, deduplicated flags; the model note appears only for fallback use).
+Body paragraphs of two or more sentences have a bold first sentence. Keep text editable: native
+paragraph styles, left alignment, no text boxes; no separate even-page header.
 
 ## Important constraints
 
@@ -137,6 +138,10 @@ After material changes, update `docs/PROJECT_STATUS.md` with the verified commit
 Use `.worktrees/` for isolated Git worktrees and never commit directly to `main` for substantive changes.
 
 ## API-cost conservation for validation
+
+**Posit is the default (2026-12-04).** All tests, paid runs and deploys use internal Posit
+Connect. Render is a legacy test environment only; the Render-specific steps below apply only
+when a legacy check is explicitly requested.
 
 Use this validation ladder in order. Do not skip directly to a paid quality run when
 a cheaper check can still find the defect.

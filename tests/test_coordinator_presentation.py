@@ -49,7 +49,7 @@ def test_full_export_has_four_concise_findings(completed_coordinator_review):
     _, client, assessment_id = completed_coordinator_review
     response = client.get(f"/api/reviews/{assessment_id}/export.docx")
     paragraphs = [p.text for p in Document(BytesIO(response.data)).paragraphs]
-    paragraphs = paragraphs[:paragraphs.index("Basis and limitations")]
+    paragraphs = paragraphs[:paragraphs.index("Annex A. Basis and limitations")]
     from cpf_fcv_reviewer.review_profiles import CORE_QUESTION_EXPLANATIONS
     for index, explanation in enumerate(CORE_QUESTION_EXPLANATIONS.values(), start=1):
         heading = f"{index}. {explanation}"
@@ -99,7 +99,7 @@ def test_default_notes_omit_draft_review_comments_and_notes_with_overlay_keep_th
     assert response.status_code == 200
     paragraphs = [p.text for p in Document(BytesIO(response.data)).paragraphs]
     comments = paragraphs.index("Draft review comments")
-    annex = paragraphs.index("Basis and limitations")
+    annex = paragraphs.index("Annex A. Basis and limitations")
     assert comments < paragraphs.index("Coordinator wording for this review.") < annex
     assert not any(p.startswith(("Sources:", "Target:")) for p in paragraphs[:comments])
     assert any(p.startswith("Documents reviewed.") for p in paragraphs[annex:])
@@ -159,5 +159,5 @@ def test_note_comments_keep_fallback_or_stale_notice(completed_coordinator_revie
     assert response.status_code == 200
     paragraphs = [p.text for p in Document(BytesIO(response.data)).paragraphs]
     start = paragraphs.index("Draft review comments")
-    end = paragraphs.index("Basis and limitations")
+    end = paragraphs.index("Annex A. Basis and limitations")
     assert expected in "\n".join(paragraphs[start:end])

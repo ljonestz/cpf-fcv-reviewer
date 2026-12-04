@@ -83,7 +83,7 @@ def test_priority_sources_are_present_in_full_export(make_valid_result):
     doc = Document(BytesIO(build_docx(result, evidence=evidence, hydrated_referrals=())))
     paragraphs = [p.text for p in doc.paragraphs]
     start = paragraphs.index("Priority measures to strengthen the draft CPF")
-    assert "Basis and limitations" in paragraphs[start:]
+    assert "Annex A. Basis and limitations" in paragraphs[start:]
     assert any(p.startswith("Documents reviewed.") for p in paragraphs[start:])
 
 

@@ -4,15 +4,16 @@ import re
 from copy import deepcopy
 from datetime import UTC, datetime
 from io import BytesIO
+from pathlib import Path
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.style import WD_STYLE_TYPE
+from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
-from docx.text.paragraph import Paragraph
 
 from .contracts import (
     AssessmentConfidence,
@@ -33,10 +34,19 @@ from .review_profiles import (
     stage_close_label,
 )
 
-BLUE = RGBColor(0x15, 0x39, 0x56)
-DARK_BLUE = RGBColor(0x15, 0x39, 0x56)
-MUTED = RGBColor(0x66, 0x70, 0x85)
-BLACK = RGBColor(0, 0, 0)
+FONT = "Arial"
+NAVY_HEX = "002244"
+CYAN_HEX = "009FDA"
+BODY_HEX = "111827"
+GREY_HEX = "5F6B7A"
+GREY_LIGHT_HEX = "D9DDE3"
+TINT_HEX = "E8F5FC"
+AMBER_BG_HEX, AMBER_EDGE_HEX, AMBER_TEXT_HEX = "FFF7E6", "F9AA2A", "4A3000"
+BLUE = RGBColor.from_string(NAVY_HEX)
+DARK_BLUE = BLUE
+CYAN = RGBColor.from_string(CYAN_HEX)
+MUTED = RGBColor.from_string(GREY_HEX)
+BLACK = RGBColor.from_string(BODY_HEX)
 ADVISORY_NOTE = (
     "Be aware: LLMs are not magic, and neither is the CPF Screener. "
     "This language model gives advice based on supplied documents, guidance and the evidence "
@@ -95,6 +105,25 @@ FRAMING_ARTICLES = {
 NO_DETERMINATION_LINE = (
     "This review makes no determination of policy applicability, compliance or eligibility."
 )
+WORD_CAUTION_TITLE = "Be aware: LLMs are not magic, and neither is the CPF Screener."
+WORD_CAUTION = (
+    "This note is an AI-assisted first pass for the CPF team and FCV reviewers, not a "
+    "review or clearance. The language model behind it gives advice based on supplied "
+    "documents, guidance and the evidence it has retrieved, and it can be wrong. Treat all "
+    "findings, dates and "
+    "suggestions as advisory, and verify references to WBG policies, instruments or "
+    "procedures with OPCS and a country or FCV expert. Select the few recommendations "
+    "that matter at this stage; there is no obligation to use every one."
+)
+BASIS_ANNEX_HEADING = "Annex A. Basis and limitations"
+STAGE_DISPLAY_LABELS = {
+    "early_drafting": "Early drafting",
+    "concept_review": "Concept Review",
+    "decision_review": "Decision Review",
+    "roc_oc": "ROC/OC",
+    "finalization": "Finalization",
+    "response_to_comments": "Response to comments",
+}
 FIRST_PASS_NOTE = (
     "This note is an AI-assisted first pass for the CPF team and FCV reviewers, "
     "not a review or clearance."
@@ -149,7 +178,7 @@ def _set_style_font(style, *, name: str, size: float, color: RGBColor) -> None:
 
 
 def _set_list_style(style) -> None:
-    _set_style_font(style, name="Calibri", size=11, color=BLACK)
+    _set_style_font(style, name=FONT, size=10, color=BLACK)
     style.paragraph_format.left_indent = Inches(0.5)
     style.paragraph_format.first_line_indent = Inches(-0.25)
     style.paragraph_format.space_before = Pt(0)
@@ -246,51 +275,54 @@ def _add_list_paragraph(document: Document, text: str, *, style_name: str, num_i
     return paragraph
 
 
-def _add_page_field(paragraph) -> None:
+def _add_page_field(paragraph, instruction_text: str = "PAGE") -> None:
     for field_type in ("begin", "separate", "end"):
         run = paragraph.add_run()
-        run.font.name = "Calibri"
-        run.font.size = Pt(8.5)
+        run.font.name = FONT
+        run.font.size = Pt(7.5)
         run.font.color.rgb = MUTED
         field = OxmlElement("w:fldChar")
         field.set(qn("w:fldCharType"), field_type)
         run._r.append(field)
         if field_type == "begin":
             instruction_run = paragraph.add_run()
-            instruction_run.font.name = "Calibri"
-            instruction_run.font.size = Pt(8.5)
+            instruction_run.font.name = FONT
+            instruction_run.font.size = Pt(7.5)
             instruction_run.font.color.rgb = MUTED
             instruction = OxmlElement("w:instrText")
             instruction.set(qn("xml:space"), "preserve")
-            instruction.text = " PAGE "
+            instruction.text = f" {instruction_text} "
             instruction_run._r.append(instruction)
         elif field_type == "separate":
             result_run = paragraph.add_run("1")
-            result_run.font.name = "Calibri"
-            result_run.font.size = Pt(8.5)
+            result_run.font.name = FONT
+            result_run.font.size = Pt(7.5)
             result_run.font.color.rgb = MUTED
 
 
-def _configure_document(document: Document, *, created_at: datetime) -> tuple[int, int]:
+def _configure_document(
+    document: Document, *, created_at: datetime, review_stage: str = ""
+) -> tuple[int, int]:
     section = document.sections[0]
     document.settings.odd_and_even_pages_header_footer = False
     section.different_first_page_header_footer = False
     section.orientation = WD_ORIENT.PORTRAIT
     section.page_width = Inches(8.5)
     section.page_height = Inches(11)
-    section.top_margin = Inches(1)
-    section.right_margin = Inches(1)
-    section.bottom_margin = Inches(1)
-    section.left_margin = Inches(1)
+    section.top_margin = Inches(0.85)
+    section.right_margin = Inches(0.9)
+    section.bottom_margin = Inches(0.8)
+    section.left_margin = Inches(0.9)
     section.header_distance = Inches(0)
-    section.footer_distance = Inches(0.492)
+    section.footer_distance = Inches(0.35)
 
     normal = document.styles["Normal"]
-    _set_style_font(normal, name="Calibri", size=11, color=BLACK)
+    _set_style_font(normal, name=FONT, size=10, color=BLACK)
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), FONT)
     normal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
     normal.paragraph_format.space_before = Pt(0)
     normal.paragraph_format.space_after = Pt(6)
-    normal.paragraph_format.line_spacing = 1.1
+    normal.paragraph_format.line_spacing = 1.15
 
     timestamp = created_at
     if timestamp.tzinfo is not None:
@@ -302,19 +334,25 @@ def _configure_document(document: Document, *, created_at: datetime) -> tuple[in
     properties.modified = timestamp
 
     title = document.styles["Title"]
-    _set_style_font(title, name="Calibri", size=23, color=BLACK)
+    _set_style_font(title, name=FONT, size=22, color=BLUE)
     title.paragraph_format.space_before = Pt(0)
     title.paragraph_format.space_after = Pt(8)
     for border in title.element.xpath("./w:pPr/w:pBdr"):
         border.getparent().remove(border)
 
     for name, size, color, before, after in (
-        ("Heading 1", 16, BLUE, 16, 8),
-        ("Heading 2", 13, BLUE, 12, 6),
-        ("Heading 3", 12, DARK_BLUE, 8, 4),
+        ("Heading 1", 15, BLUE, 18, 8),
+        ("Heading 2", 11, BLUE, 12, 5),
+        ("Heading 3", 10.5, DARK_BLUE, 8, 4),
     ):
         style = document.styles[name]
-        _set_style_font(style, name="Calibri", size=size, color=color)
+        _set_style_font(style, name=FONT, size=size, color=color)
+        style.font.bold = True
+        style.font.italic = False
+        rfonts = style.element.rPr.rFonts
+        for attribute in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            if rfonts.get(qn(attribute)) is not None:
+                del rfonts.attrib[qn(attribute)]
         style.paragraph_format.space_before = Pt(before)
         style.paragraph_format.space_after = Pt(after)
         style.paragraph_format.line_spacing = 1.1
@@ -334,24 +372,40 @@ def _configure_document(document: Document, *, created_at: datetime) -> tuple[in
         level_text="•",
     )
 
+    content_width = section.page_width - section.left_margin - section.right_margin
     header = section.header.paragraphs[0]
-    header.text = "CPF FCV REVIEW | ADVISORY FIRST PASS"
+    header.clear()
+    # Normal style: the built-in Header style adds centre and right tab stops.
+    header.style = document.styles["Normal"]
     header.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    header.paragraph_format.space_before = Pt(28.8)
     header.paragraph_format.space_after = Pt(0)
-    for run in header.runs:
-        run.font.name = "Calibri"
-        run.font.size = Pt(8.5)
-        run.font.color.rgb = MUTED
+    header.paragraph_format.line_spacing = 1.0
+    header.paragraph_format.tab_stops.add_tab_stop(content_width, alignment=2)
+    _styled_run(header, "CPF Screener", 7.5, bold=True, color=CYAN, caps=True, spacing=1)
+    _styled_run(header, "   FCV review note", 7.5, color=MUTED)
+    stage = STAGE_DISPLAY_LABELS.get(review_stage, "")
+    if stage:
+        _styled_run(header, f"\t{stage}", 7.5, bold=True, color=MUTED, caps=True, spacing=0.5)
+    _paragraph_border(header, "bottom", 4, GREY_LIGHT_HEX, space=4)
 
     footer = section.footer.paragraphs[0]
     footer.clear()
-    footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    footer.style = document.styles["Normal"]
+    footer.alignment = WD_ALIGN_PARAGRAPH.LEFT
     footer.paragraph_format.space_before = Pt(0)
-    label = footer.add_run("CPF FCV review | Page ")
-    label.font.name = "Calibri"
-    label.font.size = Pt(8.5)
-    label.font.color.rgb = MUTED
+    footer.paragraph_format.tab_stops.add_tab_stop(content_width, alignment=2)
+    _paragraph_border(footer, "top", 4, GREY_LIGHT_HEX, space=4)
+    _styled_run(footer, "CPF FCV review", 7.5, bold=True, color=MUTED, caps=True, spacing=0.5)
+    _styled_run(footer, "   |   ", 7.5, color=MUTED)
+    _styled_run(
+        footer, "AI-assisted output - verify before operational use", 7.5,
+        color=MUTED, italic=True,
+    )
+    _styled_run(footer, "\tPage ", 7.5, color=MUTED)
     _add_page_field(footer)
+    _styled_run(footer, " of ", 7.5, color=MUTED)
+    _add_page_field(footer, "NUMPAGES")
     # Explicit even-page content also avoids workstation-template substitutions.
     even_footer = section.even_page_footer.paragraphs[0]
     even_footer._p.getparent().replace(even_footer._p, deepcopy(footer._p))
@@ -731,52 +785,330 @@ def _add_reproducibility_metadata(document: Document, result: ReviewResult) -> N
         _add_labelled_paragraph(document, "Correction", correction_id)
 
 
-def _shade_paragraph(paragraph, fill: str, *, accent: bool = False) -> None:
+# Paragraph-property children in schema order; Word rejects out-of-order elements.
+_PPR_ORDER = (
+    "pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl",
+    "numPr", "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens",
+    "kinsoku", "wordWrap", "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN",
+    "bidi", "adjustRightInd", "snapToGrid", "spacing", "ind", "contextualSpacing",
+    "mirrorIndents", "suppressOverlap", "jc", "textDirection", "textAlignment",
+    "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange",
+)
+
+
+def _put_paragraph_property(paragraph, child) -> None:
     properties = paragraph._p.get_or_add_pPr()
-    shade = OxmlElement("w:shd")
-    shade.set(qn("w:fill"), fill)
-    properties.append(shade)
-    if accent:
+    for old in properties.findall(child.tag):
+        properties.remove(old)
+    position = _PPR_ORDER.index(child.tag.split("}")[1])
+    for existing in list(properties):
+        name = existing.tag.split("}")[1]
+        if name in _PPR_ORDER and _PPR_ORDER.index(name) > position:
+            existing.addprevious(child)
+            return
+    properties.append(child)
+
+
+def _paragraph_border(paragraph, side: str, size: int, color: str, *, space: int = 4) -> None:
+    properties = paragraph._p.get_or_add_pPr()
+    borders = properties.find(qn("w:pBdr"))
+    if borders is None:
         borders = OxmlElement("w:pBdr")
-        left = OxmlElement("w:left")
-        for key, value in {"val": "single", "sz": "16", "space": "8", "color": "13A6A4"}.items():
-            left.set(qn(f"w:{key}"), value)
-        borders.append(left)
-        properties.append(borders)
-    paragraph.paragraph_format.left_indent = Inches(0.12)
-    paragraph.paragraph_format.right_indent = Inches(0.12)
-    paragraph.paragraph_format.space_before = Pt(8)
-    paragraph.paragraph_format.space_after = Pt(10)
+        _put_paragraph_property(paragraph, borders)
+    for old in borders.findall(qn(f"w:{side}")):
+        borders.remove(old)
+    edge = OxmlElement(f"w:{side}")
+    attributes = {"val": "single", "sz": str(size), "space": str(space), "color": color}
+    for key, value in attributes.items():
+        edge.set(qn(f"w:{key}"), value)
+    borders.append(edge)
+    order = ("top", "left", "bottom", "right", "between", "bar")
+    for item in sorted(borders, key=lambda e: order.index(e.tag.split("}")[1])):
+        borders.remove(item)
+        borders.append(item)
+
+
+def _paragraph_shade(paragraph, fill: str) -> None:
+    shade = OxmlElement("w:shd")
+    shade.set(qn("w:val"), "clear")
+    shade.set(qn("w:color"), "auto")
+    shade.set(qn("w:fill"), fill)
+    _put_paragraph_property(paragraph, shade)
+
+
+def _styled_run(
+    paragraph,
+    text: str,
+    size: float | None = None,
+    *,
+    bold: bool | None = None,
+    italic: bool | None = None,
+    color: RGBColor | None = None,
+    caps: bool = False,
+    spacing: float | None = None,
+):
+    run = paragraph.add_run(text)
+    run.font.name = FONT
+    if size is not None:
+        run.font.size = Pt(size)
+    if bold is not None:
+        run.font.bold = bold
+    if italic is not None:
+        run.font.italic = italic
+    if color is not None:
+        run.font.color.rgb = color
+    if caps:
+        run.font.all_caps = True
+    if spacing is not None:
+        properties = run._r.get_or_add_rPr()
+        element = OxmlElement("w:spacing")
+        element.set(qn("w:val"), str(int(spacing * 20)))
+        size_element = properties.find(qn("w:sz"))
+        if size_element is not None:
+            size_element.addprevious(element)
+        else:
+            properties.append(element)
+    return run
+
+
+def _panel(paragraph, fill: str, edge: str, *, edge_size: int = 36) -> None:
+    """A shaded paragraph with a thick left rule: an editable, non-floating box."""
+    _paragraph_shade(paragraph, fill)
+    _paragraph_border(paragraph, "left", edge_size, edge, space=8)
+    paragraph.paragraph_format.left_indent = Inches(0.14)
+    paragraph.paragraph_format.right_indent = Inches(0.1)
+
+
+SCREENER_MARK = Path(__file__).parent / "static" / "fcv_screener_mark_white.png"
+BANNER_CLASSIFICATION = "AI-assisted first pass"
+_BANNER_HEIGHT_IN = 1.75
+_BANNER_MARK_COL_IN = 1.35
+
+
+def _xml(tag: str, **attributes: str):
+    element = OxmlElement(tag)
+    for key, value in attributes.items():
+        element.set(qn(key), str(value))
+    return element
+
+
+def _dxa(inches: float) -> str:
+    return str(int(round(inches * 1440)))
+
+
+def _banner_cell(cell, width_in: float, *, right_pad_in: float) -> None:
+    properties = cell._tc.get_or_add_tcPr()
+    for child in list(properties):
+        properties.remove(child)
+    properties.append(_xml("w:tcW", **{"w:w": _dxa(width_in), "w:type": "dxa"}))
+    borders = _xml("w:tcBorders")
+    for side, size, color in (("top", 4, NAVY_HEX), ("bottom", 48, CYAN_HEX)):
+        borders.append(_xml(f"w:{side}", **{
+            "w:val": "single", "w:sz": str(size), "w:space": "0", "w:color": color,
+        }))
+    for side in ("left", "right"):
+        borders.append(_xml(f"w:{side}", **{"w:val": "nil"}))
+    # Schema order inside tcBorders: top, left, bottom, right.
+    order = ("top", "left", "bottom", "right")
+    for item in sorted(borders, key=lambda e: order.index(e.tag.split("}")[1])):
+        borders.remove(item)
+        borders.append(item)
+    properties.append(borders)
+    properties.append(_xml("w:shd", **{"w:val": "clear", "w:color": "auto", "w:fill": NAVY_HEX}))
+    margins = _xml("w:tcMar")
+    for side, value in (("top", 0), ("left", 0), ("bottom", 0), ("right", right_pad_in)):
+        margins.append(_xml(f"w:{side}", **{"w:w": _dxa(value), "w:type": "dxa"}))
+    properties.append(margins)
+    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+
+
+def _add_first_page_banner(document: Document, *, title: str, subtitle: str) -> None:
+    """Full-bleed navy banner on page 1, as in the FCV Project Screener's Word note.
+
+    A page-anchored table in the first-page header holds the screener mark and the
+    title; later pages carry the light running header. All text stays editable.
+    """
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    page_width_in = section.page_width / 914400
+    header = section.first_page_header
+    reserve = header.paragraphs[0]
+    reserve.style = document.styles["Normal"]
+    reserve.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    reserve.paragraph_format.space_before = Pt(112)
+    reserve.paragraph_format.space_after = Pt(14)
+    reserve.paragraph_format.line_spacing = 1.0
+    _styled_run(reserve, BANNER_CLASSIFICATION, 7.5, bold=True, color=MUTED, caps=True,
+                spacing=0.5)
+
+    widths = (_BANNER_MARK_COL_IN, page_width_in - _BANNER_MARK_COL_IN)
+    table = header.add_table(rows=1, cols=2, width=section.page_width)
+    table_properties = table._tbl.tblPr
+    look = table_properties.find(qn("w:tblLook"))
+    for child in list(table_properties):
+        table_properties.remove(child)
+    table_properties.append(_xml("w:tblpPr", **{
+        "w:leftFromText": "0", "w:rightFromText": "0", "w:topFromText": "0",
+        "w:bottomFromText": "0", "w:vertAnchor": "page", "w:horzAnchor": "page",
+        "w:tblpX": "0", "w:tblpY": "0",
+    }))
+    table_properties.append(_xml("w:tblOverlap", **{"w:val": "never"}))
+    table_properties.append(_xml("w:tblW", **{"w:w": _dxa(sum(widths)), "w:type": "dxa"}))
+    table_properties.append(_xml("w:tblInd", **{"w:w": "0", "w:type": "dxa"}))
+    table_borders = _xml("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        table_borders.append(_xml(f"w:{side}", **{"w:val": "nil"}))
+    table_properties.append(table_borders)
+    table_properties.append(_xml("w:tblLayout", **{"w:type": "fixed"}))
+    if look is not None:
+        table_properties.append(look)
+    for column, width in zip(table._tbl.tblGrid.findall(qn("w:gridCol")), widths, strict=True):
+        column.set(qn("w:w"), _dxa(width))
+    row_properties = table.rows[0]._tr.get_or_add_trPr()
+    row_properties.append(_xml("w:trHeight", **{
+        "w:val": _dxa(_BANNER_HEIGHT_IN), "w:hRule": "exact",
+    }))
+    reserve._p.addprevious(table._tbl)
+
+    mark_cell, text_cell = table.rows[0].cells
+    _banner_cell(mark_cell, widths[0], right_pad_in=0.24)
+    _banner_cell(text_cell, widths[1], right_pad_in=0.9)
+    mark = mark_cell.paragraphs[0]
+    mark.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    if SCREENER_MARK.is_file():
+        mark.add_run().add_picture(str(SCREENER_MARK), width=Inches(0.7))
+    eyebrow = text_cell.paragraphs[0]
+    eyebrow.paragraph_format.space_after = Pt(3)
+    _styled_run(eyebrow, "CPF Screener", 8.5, bold=True, color=CYAN, caps=True, spacing=2)
+    heading = text_cell.add_paragraph()
+    heading.paragraph_format.space_after = Pt(4)
+    heading.paragraph_format.line_spacing = 1.0
+    _styled_run(heading, title, 24, bold=True, color=RGBColor(255, 255, 255))
+    line = text_cell.add_paragraph()
+    line.paragraph_format.space_after = Pt(0)
+    _styled_run(line, subtitle, 9.5, color=RGBColor(0xD6, 0xE2, 0xEC))
+
+    # The first page keeps the standard footer.
+    first_footer = section.first_page_footer.paragraphs[0]
+    first_footer._p.getparent().replace(
+        first_footer._p, deepcopy(section.footer.paragraphs[0]._p)
+    )
+
+
+def _add_word_caution(document: Document) -> None:
+    paragraph = document.add_paragraph()
+    _panel(paragraph, AMBER_BG_HEX, AMBER_EDGE_HEX)
+    paragraph.paragraph_format.space_after = Pt(12)
+    paragraph.paragraph_format.line_spacing = 1.15
+    _styled_run(paragraph, WORD_CAUTION_TITLE + " ", 8.5, bold=True,
+                color=RGBColor.from_string(AMBER_TEXT_HEX))
+    _styled_run(paragraph, WORD_CAUTION, 8.5, color=RGBColor.from_string(AMBER_TEXT_HEX))
+
+
+def _add_heading_numbering(document: Document) -> int:
+    """Numbered section headings ("01") through Word numbering, not typed text."""
+    numbering = document.part.numbering_part.element
+    abstract_id = _next_numbering_id(numbering, "w:abstractNum", "w:abstractNumId")
+    num_id = _next_numbering_id(numbering, "w:num", "w:numId")
+    abstract = OxmlElement("w:abstractNum")
+    abstract.set(qn("w:abstractNumId"), str(abstract_id))
+    for tag, value in (("w:nsid", "C0F00003"), ("w:multiLevelType", "singleLevel")):
+        element = OxmlElement(tag)
+        element.set(qn("w:val"), value)
+        abstract.append(element)
+    level = OxmlElement("w:lvl")
+    level.set(qn("w:ilvl"), "0")
+    for tag, value in (
+        ("w:start", "1"), ("w:numFmt", "decimalZero"), ("w:suff", "tab"),
+        ("w:lvlText", "%1"), ("w:lvlJc", "left"),
+    ):
+        element = OxmlElement(tag)
+        element.set(qn("w:val"), value)
+        level.append(element)
+    paragraph_properties = OxmlElement("w:pPr")
+    tabs = OxmlElement("w:tabs")
+    tab = OxmlElement("w:tab")
+    tab.set(qn("w:val"), "num")
+    tab.set(qn("w:pos"), "540")
+    tabs.append(tab)
+    paragraph_properties.append(tabs)
+    indent = OxmlElement("w:ind")
+    indent.set(qn("w:left"), "540")
+    indent.set(qn("w:hanging"), "540")
+    paragraph_properties.append(indent)
+    level.append(paragraph_properties)
+    run_properties = OxmlElement("w:rPr")
+    fonts = OxmlElement("w:rFonts")
+    fonts.set(qn("w:ascii"), FONT)
+    fonts.set(qn("w:hAnsi"), FONT)
+    run_properties.append(fonts)
+    run_properties.append(OxmlElement("w:b"))
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), CYAN_HEX)
+    run_properties.append(color)
+    size = OxmlElement("w:sz")
+    size.set(qn("w:val"), "20")
+    run_properties.append(size)
+    level.append(run_properties)
+    abstract.append(level)
+    first_num = numbering.find(qn("w:num"))
+    if first_num is not None:
+        first_num.addprevious(abstract)
+    else:
+        numbering.append(abstract)
+    number = OxmlElement("w:num")
+    number.set(qn("w:numId"), str(num_id))
+    reference = OxmlElement("w:abstractNumId")
+    reference.set(qn("w:val"), str(abstract_id))
+    number.append(reference)
+    numbering.append(number)
+    return num_id
+
+
+def _is_label_heading(text: str) -> bool:
+    """Short sub-headings (stage close, checkpoints) render as cyan capitals."""
+    return not text.endswith("?") and not text[:1].isdigit()
 
 
 def _apply_report_layout(document: Document, *, created_at: datetime) -> None:
-    """Apply a restrained editorial layout without changing assessment content."""
+    """Apply the Project Screener-aligned editorial layout without changing content."""
+    del created_at
+    heading_num_id = _add_heading_numbering(document)
     for paragraph in document.paragraphs:
         paragraph.paragraph_format.widow_control = True
-        if paragraph.style.name == "Title":
-            for border in paragraph._p.xpath("./w:pPr/w:pBdr"):
-                border.getparent().remove(border)
-            paragraph.paragraph_format.space_after = Pt(4)
-            subtitle = OxmlElement("w:p")
-            paragraph._p.addnext(subtitle)
-            line = Paragraph(subtitle, paragraph._parent)
-            run = line.add_run(f"FULL ASSESSMENT  |  {created_at.strftime('%d %B %Y')}")
-            run.font.name = "Calibri"
-            run.font.size = Pt(9)
-            run.font.bold = True
-            run.font.color.rgb = DARK_BLUE
-            line.paragraph_format.space_after = Pt(12)
-        elif paragraph.text in (ADVISORY_NOTE, FIRST_PASS_NOTE, RECOMMENDATION_NOTE):
-            paragraph.paragraph_format.space_after = Pt(14)
-            for run in paragraph.runs:
-                run.font.size = Pt(9)
-                run.font.color.rgb = MUTED
-        elif paragraph.style.name == "Heading 1":
+        style = paragraph.style.name
+        if style == "Heading 1":
             paragraph.paragraph_format.space_before = Pt(18)
-        elif paragraph.style.name == "Heading 3":
-            _shade_paragraph(paragraph, "F0F4F7")
+            paragraph.paragraph_format.space_after = Pt(8)
+            if paragraph.text.startswith("Annex "):
+                paragraph.paragraph_format.page_break_before = True
+            else:
+                _apply_num_id(paragraph, heading_num_id)
+                _paragraph_border(paragraph, "bottom", 12, CYAN_HEX, space=3)
+        elif style == "Heading 2":
+            if _is_label_heading(paragraph.text):
+                paragraph.paragraph_format.space_before = Pt(10)
+                paragraph.paragraph_format.space_after = Pt(4)
+                for run in paragraph.runs:
+                    run.font.all_caps = True
+                    run.font.size = Pt(9)
+                    run.font.color.rgb = CYAN
+            else:
+                _paragraph_border(paragraph, "left", 24, CYAN_HEX, space=6)
+        elif style == "Heading 3":
+            _paragraph_shade(paragraph, "F7F8FA")
         elif paragraph.text.startswith("Illustrative wording"):
-            _shade_paragraph(paragraph, "F0F4F7", accent=True)
+            _panel(paragraph, TINT_HEX, CYAN_HEX, edge_size=24)
+            paragraph.paragraph_format.left_indent = Inches(0.25)
+            paragraph.paragraph_format.space_before = Pt(4)
+            paragraph.paragraph_format.space_after = Pt(10)
+            label = paragraph.runs[0]
+            label.font.all_caps = True
+            label.font.size = Pt(7)
+            label.font.color.rgb = CYAN
+            for run in paragraph.runs[1:]:
+                run.font.size = Pt(9.5)
+                run.font.color.rgb = RGBColor(0x2B, 0x3A, 0x48)
         elif paragraph.text.startswith("Status and confidence:"):
             paragraph.paragraph_format.space_after = Pt(14)
             for run in paragraph.runs:
@@ -786,36 +1118,6 @@ def _apply_report_layout(document: Document, *, created_at: datetime) -> None:
             for run in paragraph.runs:
                 run.font.size = Pt(9)
                 run.font.color.rgb = MUTED
-    document.styles["Title"].font.size = Pt(26)
-    header = document.sections[0].header.paragraphs[0]
-    header.text = "CPF SCREENER  /  EXPERT REVIEW NOTE"
-    header.paragraph_format.space_before = Pt(0)
-    header.paragraph_format.space_after = Pt(0)
-    header.paragraph_format.line_spacing = Pt(42.5)
-    # Extend only the shaded header into the page margins. The first-line indent
-    # keeps its text aligned with the one-inch body margin.
-    header.paragraph_format.left_indent = Inches(-1)
-    header.paragraph_format.right_indent = Inches(-1)
-    header.paragraph_format.first_line_indent = Inches(1)
-    properties = header._p.get_or_add_pPr()
-    # Native paragraph shading and a bottom rule repeat without floating objects.
-    for existing in properties.xpath("./w:shd | ./w:pBdr"):
-        properties.remove(existing)
-    shade = OxmlElement("w:shd")
-    shade.set(qn("w:val"), "clear")
-    shade.set(qn("w:fill"), "153956")
-    properties.append(shade)
-    borders = OxmlElement("w:pBdr")
-    bottom = OxmlElement("w:bottom")
-    for key, value in {"val": "single", "sz": "18", "space": "1", "color": "13A6A4"}.items():
-        bottom.set(qn(f"w:{key}"), value)
-    borders.append(bottom)
-    properties.append(borders)
-    for run in header.runs:
-        run.font.name = "Calibri"
-        run.font.size = Pt(8)
-        run.font.bold = True
-        run.font.color.rgb = RGBColor(255, 255, 255)
 
 
 def _lead_in(document: Document, text: str | None, *, lead_bold: bool) -> None:
@@ -866,7 +1168,7 @@ def _framing_paragraph(result: ReviewResult) -> str | None:
 
 def _add_basis_paragraph(document: Document, label: str, text: str) -> None:
     paragraph = document.add_paragraph()
-    paragraph.add_run(f"{label} ").bold = True
+    _styled_run(paragraph, f"{label} ", bold=True, color=BLUE)
     paragraph.add_run(" ".join(text.split()))
 
 
@@ -1061,7 +1363,7 @@ def _add_basis_and_limitations(
     *,
     bullet_num_id: int,
 ) -> None:
-    document.add_heading("Basis and limitations", level=1)
+    document.add_heading(BASIS_ANNEX_HEADING, level=1)
     doc_type = document_type_label(result.document_coverage.primary_document)
     sources, unresolved = cited_external_sources(result, evidence)
     groups = basis_limitation_groups(
@@ -1106,11 +1408,11 @@ def _add_basis_and_limitations(
 
     # 4. Time limits.
     if groups["time"]:
-        document.add_paragraph().add_run("Time limits.").bold = True
+        _styled_run(document.add_paragraph(), "Time limits.", bold=True, color=BLUE)
         bullets(groups["time"])
 
     # 5. External sources, one line each.
-    document.add_paragraph().add_run("External sources.").bold = True
+    _styled_run(document.add_paragraph(), "External sources.", bold=True, color=BLUE)
     if sources:
         for index, item in enumerate(sources, start=1):
             document.add_paragraph(external_source_line(index, item))
@@ -1119,20 +1421,18 @@ def _add_basis_and_limitations(
     else:
         document.add_paragraph(NO_EXTERNAL_SOURCES_LINE)
 
-    # 6. Model note.
-    model_note = [MODEL_NOTE]
+    # 6. Model note: the caution panel already covers model limits; disclose fallback only.
     if groups["fallback"]:
-        model_note.append(FALLBACK_MODEL_LINE)
-    _add_basis_paragraph(document, "Model note.", " ".join(model_note))
+        _add_basis_paragraph(document, "Model note.", FALLBACK_MODEL_LINE)
 
     document.add_paragraph(CLOSING_BOUNDARY)
 
 
 def _add_illustrative_wording(document: Document, wording: str) -> None:
     paragraph = document.add_paragraph()
-    paragraph.add_run("Illustrative wording").bold = True
+    _styled_run(paragraph, "Illustrative wording", bold=True)
     paragraph.add_run().add_break()
-    paragraph.add_run(" ".join(wording.split())).italic = True
+    _styled_run(paragraph, " ".join(wording.split()), italic=True)
 
 
 def build_docx(
@@ -1158,15 +1458,26 @@ def build_docx(
     _, bullet_num_id = _configure_document(
         document,
         created_at=result.metadata.created_at,
+        review_stage=result.metadata.review_stage,
     )
     doc_type = document_type_label(result.document_coverage.primary_document)
     core = bool(result.core_findings)
     segues = result.section_segues
 
-    document.add_heading("CPF Screener Review", level=0)
-    document.add_paragraph(ADVISORY_NOTE)
-    document.add_paragraph(FIRST_PASS_NOTE)
-    document.add_paragraph(RECOMMENDATION_NOTE)
+    stage = STAGE_DISPLAY_LABELS.get(result.metadata.review_stage, "")
+    subtitle = "  \u00b7  ".join(
+        part for part in (
+            stage,
+            result.metadata.created_at.strftime("%d %B %Y").lstrip("0"),
+            result.document_coverage.primary_document,
+        ) if part
+    )
+    _add_first_page_banner(
+        document,
+        title=f"{country.strip()} {doc_type} review" if country.strip() else f"{doc_type} review",
+        subtitle=subtitle,
+    )
+    _add_word_caution(document)
 
     document.add_heading("Overall assessment", level=1)
     _add_readable_paragraph(document, result.overall_read, lead_bold=core)
@@ -1343,11 +1654,16 @@ def build_email_docx(
     """Export the displayed coordinator wording as editable native paragraphs."""
     document = Document()
     _configure_document(document, created_at=created_at)
-    document.add_heading("Draft review comments", level=0)
+    _add_first_page_banner(
+        document,
+        title="Draft review comments",
+        subtitle=created_at.strftime("%d %B %Y").lstrip("0"),
+    )
+    label = document.add_paragraph()
+    _styled_run(label, "DRAFT REVIEW COMMENTS", 8, bold=True, color=MUTED, spacing=0.8)
     if fallback:
         document.add_paragraph(FALLBACK_NOTICE)
-    document.add_paragraph(ADVISORY_NOTE)
-    document.add_paragraph(RECOMMENDATION_NOTE)
+    _add_word_caution(document)
     if stale:
         document.add_paragraph(
             "These wording edits were made for an earlier assessment. "
@@ -1356,10 +1672,6 @@ def build_email_docx(
     for block in text.split("\n\n"):
         document.add_paragraph(block)
     _apply_report_layout(document, created_at=created_at)
-    for paragraph in document.paragraphs:
-        for run in paragraph.runs:
-            if "FULL ASSESSMENT" in run.text:
-                run.text = run.text.replace("FULL ASSESSMENT", "DRAFT REVIEW COMMENTS", 1)
     output = BytesIO()
     document.save(output)
     return output.getvalue()
