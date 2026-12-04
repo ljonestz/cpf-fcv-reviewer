@@ -433,6 +433,7 @@ ETHIOPIA_LIKE_LIMITATIONS = (
     "Strategy staffing and capability commitments are corporate matters and were not assessed as drafting gaps.",
     "The CLR and PLR were not supplied, so demonstrated commitment could not be compared.",
     "Part or all of this review ran on X because Y had reached its usage limit.",
+    "This is an advisory analytical review. It makes no determination on policy applicability, compliance or clearance.",
 )
 
 
@@ -443,6 +444,7 @@ def test_basis_drops_near_duplicates_and_absence_restatements(make_valid_result)
     groups = export_docx.basis_limitation_groups(result)
     flat = [item for items in groups.values() for item in items]
     assert not any("staffing and capability" in item for item in flat)
+    assert not any("no determination" in item for item in flat)
     assert any("CLR and PLR were not supplied" in item for item in groups["missing"])
     assert groups["fallback"], "the fallback note is never treated as a duplicate"
 
@@ -459,6 +461,7 @@ def test_website_basis_dedupe_matches_word_export():
         const flat = Object.values(groups).flat();
         const ok = !note.includes("evidence of absence") && note.includes("staffing was not assessed")
           && !flat.some((x) => x.includes("staffing and capability"))
+          && !flat.some((x) => x.includes("no determination"))
           && groups.missing.some((x) => x.includes("CLR and PLR were not supplied"))
           && groups.fallback.length === 1;
         if (!ok) { console.error(JSON.stringify({note, groups})); process.exit(1); }

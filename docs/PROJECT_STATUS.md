@@ -1,5 +1,9 @@
 # Project status
 
+## 2026-12-04 Niger and Benin live runs; Basis boundary dedupe
+
+Two more authorised paid runs on `ac8c72d` (Niger Decision Review, Benin ROC/OC, full packages) completed with Word saved. Openers, action-led titles and the stage close met the rules. The one defect: the model's "makes no determination" limitation repeated the boundary in Basis. It is now filtered in Word and on the website. Full suite: 1,945 passed, 1 skipped. Record: `docs/validation/2026-12-04-niger-benin-live-runs.md`. Pushed to GitHub as the squashed branch `feat/posit-pilot-readiness`, without the local history, which mentions internal hosts.
+
 ## 2026-12-04 Follow-up fixes deployed (`ac8c72d`)
 
 After the live runs, the owner asked for the following, now deployed and confirmed by `/health`:

@@ -942,9 +942,11 @@ _BASIS_STOPWORDS = frozenset(
     "does draft note review".split()
 )
 _BASIS_NEAR_DUPLICATE = 0.6
-# The absence rule is stated once by the application; drop model restatements.
+# The absence rule and the advisory boundary are stated once by the application;
+# drop model restatements.
 _ABSENCE_RESTATEMENT = re.compile(
-    r"evidence of absence|missing items? (?:are|is) not treated", re.I
+    r"evidence of absence|missing items? (?:are|is) not treated|makes? no determination",
+    re.I,
 )
 
 
