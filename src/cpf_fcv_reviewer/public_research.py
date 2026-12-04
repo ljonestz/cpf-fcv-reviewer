@@ -25,10 +25,10 @@ from pydantic import (
     model_validator,
 )
 
-from .country_detection import COUNTRY_ALIASES
+from .country_detection import COUNTRY_ALIASES, DEMONYMS
 
 MAX_SEARCH_OUTPUT_TOKENS = 2_000
-# The normalization step must emit up to MAX_RETAINED_FINDINGS (6) full claims, each
+# The normalization step must emit up to MAX_RETAINED_FINDINGS (12) full claims, each
 # with a supporting quote up to MAX_SOURCE_EXCERPT_CHARACTERS (1500 chars). At the
 # search budget (2000) that structured output truncates, messages.parse() returns no
 # valid output ("Anthropic response contained no parsed output"), and research falls
@@ -43,10 +43,10 @@ PUBLICATION_DATE_BASIS = Literal[
     "article_metadata",
     "conflicting",
 ]
-MAX_RETAINED_SOURCES = 3
-MAX_RETAINED_FINDINGS = 6
+MAX_RETAINED_SOURCES = 8
+MAX_RETAINED_FINDINGS = 12
 MAX_SOURCE_EXCERPT_CHARACTERS = 1_500
-MAX_SOURCE_BUNDLE_CHARACTERS = 6_000
+MAX_SOURCE_BUNDLE_CHARACTERS = 12_000
 PUBLIC_RESEARCH_DIAGNOSTIC_KEYS = (
     "source_candidates",
     "source_linked_excerpts",
@@ -324,6 +324,68 @@ _INSTITUTIONAL_PUBLISHER_HOSTS = {
         ("africacenter.org",),
         "Africa Center for Strategic Studies",
     ),
+    "afrobarometer": (("afrobarometer.org",), "Afrobarometer"),
+    "acaps": (("acaps.org",), "ACAPS"),
+    "fews net": (("fews.net",), "FEWS NET"),
+    "idmc": (("internal-displacement.org",), "IDMC"),
+    "internal displacement monitoring centre": (("internal-displacement.org",), "IDMC"),
+    "fao": (("fao.org",), "FAO"),
+    "ilo": (("ilo.org",), "ILO"),
+    "ohchr": (("ohchr.org",), "OHCHR"),
+    "unesco": (("unesco.org",), "UNESCO"),
+    "unfpa": (("unfpa.org",), "UNFPA"),
+    "un habitat": (("unhabitat.org",), "UN-Habitat"),
+    "ipc": (("ipcinfo.org",), "IPC"),
+    "african union": (("au.int",), "African Union"),
+    "ecowas": (("ecowas.int",), "ECOWAS"),
+    "european union": (("europa.eu",), "European Union"),
+    "igad": (("igad.int",), "IGAD"),
+    "sadc": (("sadc.int",), "SADC"),
+    "oas": (("oas.org",), "OAS"),
+    "ifrc": (("ifrc.org",), "IFRC"),
+    "msf": (("msf.org",), "MSF"),
+    "medecins sans frontieres": (("msf.org",), "MSF"),
+    "the new humanitarian": (("thenewhumanitarian.org",), "The New Humanitarian"),
+    "chatham house": (("chathamhouse.org",), "Chatham House"),
+    "usip": (("usip.org",), "USIP"),
+    "united states institute of peace": (("usip.org",), "USIP"),
+    "sipri": (("sipri.org",), "SIPRI"),
+    "odi": (("odi.org",), "ODI"),
+    "brookings": (("brookings.edu",), "Brookings"),
+    "csis": (("csis.org",), "CSIS"),
+    "iiss": (("iiss.org",), "IISS"),
+    "carnegie endowment": (("carnegieendowment.org",), "Carnegie Endowment"),
+    "bti": (("bti-project.org", "bertelsmann-stiftung.de"), "BTI"),
+    "freedom house": (("freedomhouse.org",), "Freedom House"),
+    "transparency international": (("transparency.org",), "Transparency International"),
+    "international idea": (("idea.int",), "International IDEA"),
+    "clingendael": (("clingendael.org",), "Clingendael"),
+    "saferworld": (("saferworld-global.org", "saferworld.org.uk"), "Saferworld"),
+    "interpeace": (("interpeace.org",), "Interpeace"),
+    "prio": (("prio.org",), "PRIO"),
+    "center for global development": (("cgdev.org",), "Center for Global Development"),
+    "global initiative": (("globalinitiative.net",), "Global Initiative"),
+    "insight crime": (("insightcrime.org",), "InSight Crime"),
+    "global r2p": (("globalr2p.org",), "Global Centre for R2P"),
+    "afp": (("afp.com",), "AFP"),
+    "al jazeera": (("aljazeera.com",), "Al Jazeera"),
+    "france 24": (("france24.com",), "France 24"),
+    "dw": (("dw.com",), "Deutsche Welle"),
+    "deutsche welle": (("dw.com",), "Deutsche Welle"),
+    "the guardian": (("theguardian.com",), "The Guardian"),
+    "financial times": (("ft.com",), "Financial Times"),
+    "new york times": (("nytimes.com",), "The New York Times"),
+    "washington post": (("washingtonpost.com",), "The Washington Post"),
+    "the economist": (("economist.com",), "The Economist"),
+    "bloomberg": (("bloomberg.com",), "Bloomberg"),
+    "allafrica": (("allafrica.com",), "allAfrica"),
+    "rfi": (("rfi.fr",), "RFI"),
+    "le monde": (("lemonde.fr",), "Le Monde"),
+    "el pais": (("elpais.com",), "El Pais"),
+    "africanews": (("africanews.com",), "Africanews"),
+    "devex": (("devex.com",), "Devex"),
+    "cnn": (("cnn.com",), "CNN"),
+    "npr": (("npr.org",), "NPR"),
 }
 # The full publisher map below remains the broader validation allowlist.
 
@@ -342,13 +404,26 @@ _DISALLOWED_SOURCE_MARKERS = (
 )
 
 _SOCIAL_MEDIA_HOSTS = {
+    "blogspot.com",
     "facebook.com",
+    "fb.com",
     "instagram.com",
     "linkedin.com",
+    "medium.com",
+    "pinterest.com",
+    "quora.com",
     "reddit.com",
+    "substack.com",
+    "t.me",
+    "telegram.org",
+    "threads.net",
     "tiktok.com",
-    "x.com",
+    "tumblr.com",
     "twitter.com",
+    "vk.com",
+    "wordpress.com",
+    "x.com",
+    "youtu.be",
     "youtube.com",
 }
 
@@ -473,8 +548,26 @@ def _is_social_media_url(url: str | None) -> bool:
     if not hostname:
         return False
     normalized_hostname = hostname.rstrip(".").casefold()
-    return normalized_hostname in _SOCIAL_MEDIA_HOSTS or any(
-        normalized_hostname.endswith(f".{host}") for host in _SOCIAL_MEDIA_HOSTS
+    labels = normalized_hostname.split(".")
+    return (
+        normalized_hostname in _SOCIAL_MEDIA_HOSTS
+        or any(normalized_hostname.endswith(f".{host}") for host in _SOCIAL_MEDIA_HOSTS)
+        or "blogspot" in labels[:-1]
+    )
+
+
+def is_standard_trusted_host(url: str | None) -> bool:
+    """Return True when url belongs to the standard institutional/news/academic/gov list."""
+    if not url:
+        return False
+    if _publisher_for_source_url(url) is not None:
+        return True
+    hostname = _hostname(url)
+    if not hostname:
+        return False
+    return bool(
+        re.search(r"\.(?:gov|gouv|go|gob|gv)(?:\.[a-z]{2})?$", hostname)
+        or re.search(r"\.(?:edu(?:\.[a-z]{2})?|ac\.[a-z]{2})$", hostname)
     )
 
 
@@ -898,21 +991,58 @@ def _json_publication_dates(value: object) -> tuple[str, ...]:
     return ()
 
 
+_PUBLICATION_META_LABELS = frozenset(
+    {
+        "article:published_time",
+        "date",
+        "pubdate",
+        "publishdate",
+        "publish-date",
+        "dc.date",
+        "dc.date.issued",
+        "dcterms.date",
+        "og:published_time",
+    }
+)
+
+
 class _PublicationMetadataParser(HTMLParser):
+    """Collect publication dates from meta tags, JSON-LD and <time datetime>.
+
+    Meta and JSON-LD dates are authoritative. A bare ``<time datetime>`` is only used
+    when nothing else is present (first one wins), because pages list related-article
+    times too; a ``<time>`` marked ``itemprop=datePublished`` counts as authoritative.
+    """
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.values: list[str] = []
+        self._strong: list[str] = []
+        self._time_values: list[str] = []
         self._json_parts: list[str] | None = None
+
+    @property
+    def values(self) -> list[str]:
+        if self._strong:
+            return self._strong
+        return self._time_values[:1]
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {key.casefold(): value for key, value in attrs}
-        if tag.casefold() == "meta":
+        name = tag.casefold()
+        if name == "meta":
             label = (attributes.get("property") or attributes.get("name") or "").casefold()
             content = attributes.get("content")
-            if label == "article:published_time" and content:
-                self.values.append(content)
+            if label in _PUBLICATION_META_LABELS and content:
+                self._strong.append(content)
+        elif name == "time":
+            stamp = attributes.get("datetime")
+            if stamp:
+                if "datepublished" in (attributes.get("itemprop") or "").casefold():
+                    self._strong.append(stamp)
+                else:
+                    self._time_values.append(stamp)
         elif (
-            tag.casefold() == "script"
+            name == "script"
             and (attributes.get("type") or "").casefold() == "application/ld+json"
         ):
             self._json_parts = []
@@ -927,7 +1057,7 @@ class _PublicationMetadataParser(HTMLParser):
         payload = "".join(self._json_parts)
         self._json_parts = None
         try:
-            self.values.extend(_json_publication_dates(json.loads(payload)))
+            self._strong.extend(_json_publication_dates(json.loads(payload)))
         except json.JSONDecodeError:
             return
 
@@ -1094,7 +1224,12 @@ def _country_markers(country: str) -> tuple[str, ...]:
     for canonical, aliases in COUNTRY_ALIASES.items():
         names = (canonical, *aliases)
         if normalized_country in {_normalize_text(name) for name in names}:
-            return tuple(_normalize_text(name) for name in names)
+            return tuple(
+                dict.fromkeys(
+                    _normalize_text(name)
+                    for name in (*names, *DEMONYMS.get(canonical, ()))
+                )
+            )
     return (normalized_country,)
 
 
@@ -1121,7 +1256,8 @@ def _source_mentions_country(
     disambiguated = haystack
     for canonical, aliases in COUNTRY_ALIASES.items():
         normalized_names = tuple(
-            _normalize_text(name) for name in (canonical, *aliases)
+            _normalize_text(name)
+            for name in (canonical, *aliases, *DEMONYMS.get(canonical, ()))
         )
         if normalized_selected in normalized_names:
             continue

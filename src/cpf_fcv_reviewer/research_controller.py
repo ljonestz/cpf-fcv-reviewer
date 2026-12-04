@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from math import isfinite
@@ -93,6 +93,8 @@ class ResearchResult:
     attempts: int
     tier: CurrentEvidenceTier
     limitation: str | None = None
+    route: str = ""
+    diagnostics: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.tier, CurrentEvidenceTier):
@@ -208,6 +210,65 @@ class ResearchController:
     ) -> ResearchResult:
         if type(allow_document_led) is not bool:
             raise ValueError("allow_document_led must be a boolean.")
+        trace: dict[str, object] = {}
+        result = self._run(request, emit, allow_document_led, trace)
+        counts = self._diagnostic_counts(
+            trace.get("gateway", {}),
+            trace.get("accepted", {}),
+            trace.get("rejected", {}),
+        )
+        diagnostics: dict[str, object] = {
+            "reason": trace.get("reason") or "sufficient",
+            "route": result.route,
+            "attempts": result.attempts,
+            "low_yield_retry": bool(trace.get("low_yield_retry")),
+            "counts": counts,
+        }
+        return replace(result, diagnostics=diagnostics)
+
+    def _low_yield_retry(
+        self,
+        request: ResearchRequest,
+        started: float,
+        accepted: dict[str, CurrentContextClaim],
+        rejected: dict[str, str],
+        diagnostics: dict[str, int],
+        trace: dict[str, object],
+    ) -> bool:
+        """One broader search when fewer than two claims were accepted."""
+        if trace.get("low_yield_retry") or len(accepted) >= 2:
+            return False
+        if self.monotonic() - started >= self.total_budget_seconds:
+            return False
+        trace["low_yield_retry"] = True
+        prompt = "\n".join(
+            (
+                self._prompt(request, 1, ()),
+                "search_scope: broad",
+                "Low-yield retry: search broadly for conflict and security developments "
+                "in this country during the review period. Do not restrict the search "
+                "to named outlets.",
+            )
+        )
+        try:
+            claims = self.gateway.search(prompt)
+        except Exception as exc:
+            failure = self._classify_exception(exc)
+            if isinstance(failure, ResearchConfigurationError):
+                raise failure from None
+            return False
+        finally:
+            self._merge_gateway_diagnostics(diagnostics, self.gateway)
+        self._merge_claims(claims, accepted, rejected)
+        return True
+
+    def _run(
+        self,
+        request: ResearchRequest,
+        emit: Emitter,
+        allow_document_led: bool,
+        trace: dict[str, object],
+    ) -> ResearchResult:
         started = self.monotonic()
         accepted: dict[str, CurrentContextClaim] = {}
         rejected: dict[str, str] = {}
@@ -215,6 +276,7 @@ class ResearchController:
         last_failure: ResearchFailure | None = None
         budget_exhausted = False
         diagnostics = {key: 0 for key in _GATEWAY_DIAGNOSTIC_KEYS}
+        trace.update(gateway=diagnostics, accepted=accepted, rejected=rejected)
 
         primary_attempts = 0
         for attempt in range(1, self.max_attempts + 1):
@@ -262,6 +324,25 @@ class ResearchController:
                     emit=emit,
                     event_data=self._event_data(attempt, accepted, rejected, elapsed),
                 )
+            if qualifying and len(qualifying) < 2 and self._low_yield_retry(
+                request, started, accepted, rejected, diagnostics, trace
+            ):
+                qualifying = self._qualifying_claims(tuple(accepted.values()), request)
+                last_missing = self._missing_coverage(qualifying, request)
+                if not last_missing:
+                    return self._finish(
+                        started=started,
+                        claims=qualifying,
+                        rejected=rejected,
+                        attempts=primary_attempts,
+                        tier=CurrentEvidenceTier.FULL,
+                        limitation=None,
+                        route="research_salvaged",
+                        emit=emit,
+                        event_data=self._event_data(
+                            attempt, accepted, rejected, self.monotonic() - started
+                        ),
+                    )
             if qualifying:
                 return self._finish(
                     started=started,
@@ -280,6 +361,14 @@ class ResearchController:
                 if not self._prepare_retry(attempt, started, last_missing, emit):
                     budget_exhausted = True
                     break
+
+        if not accepted and not budget_exhausted and last_failure is None:
+            self._low_yield_retry(
+                request, started, accepted, rejected, diagnostics, trace
+            )
+            budget_exhausted = (
+                self.monotonic() - started >= self.total_budget_seconds
+            )
 
         remaining = self.total_budget_seconds - (self.monotonic() - started)
         if self.recovery_gateway is not None and remaining > 0:
@@ -358,6 +447,9 @@ class ResearchController:
                 diagnostics=diagnostics,
                 accepted=accepted,
                 rejected=rejected,
+                trace=trace,
+                attempts=primary_attempts,
+                route="research_document_led",
             )
             return self._finish(
                 started=started,
@@ -379,6 +471,9 @@ class ResearchController:
             diagnostics=diagnostics,
             accepted=accepted,
             rejected=rejected,
+            trace=trace,
+            attempts=primary_attempts,
+            route="research_failed",
         )
         if budget_exhausted:
             raise ResearchTimeout("Research total budget was exhausted.")
@@ -439,7 +534,7 @@ class ResearchController:
         event_data: dict[str, object],
     ) -> ResearchResult:
         elapsed = self.monotonic() - started
-        result = ResearchResult(claims, rejected, attempts, tier, limitation)
+        result = ResearchResult(claims, rejected, attempts, tier, limitation, route)
         logger.info(
             "research_terminal route=%s duration_seconds=%.3f accepted_count=%d "
             "rejected_count=%d attempts=%d",
@@ -471,18 +566,15 @@ class ResearchController:
                 diagnostics[key] += value
 
     @classmethod
-    def _emit_diagnostics(
+    def _diagnostic_counts(
         cls,
-        emit: Emitter,
-        *,
-        reason: str,
         diagnostics: dict[str, int],
         accepted: dict[str, CurrentContextClaim],
         rejected: dict[str, str],
-    ) -> None:
+    ) -> dict[str, int]:
         counts = dict(diagnostics)
         counts["untrusted_host_publisher"] = max(
-            counts["untrusted_host_publisher"],
+            counts.get("untrusted_host_publisher", 0),
             sum(
                 value == "permitted institutional public source is required"
                 for value in rejected.values()
@@ -498,7 +590,33 @@ class ResearchController:
                 if _normalize_source_url(claim.source_url or "")
             }
         )
-        emit("research_diagnostics", {"reason": reason, "counts": counts})
+        return counts
+
+    @classmethod
+    def _emit_diagnostics(
+        cls,
+        emit: Emitter,
+        *,
+        reason: str,
+        diagnostics: dict[str, int],
+        accepted: dict[str, CurrentContextClaim],
+        rejected: dict[str, str],
+        trace: dict[str, object] | None = None,
+        attempts: int = 0,
+        route: str = "",
+    ) -> None:
+        if trace is not None:
+            trace["reason"] = reason
+        emit(
+            "research_diagnostics",
+            {
+                "reason": reason,
+                "route": route,
+                "attempts": attempts,
+                "low_yield_retry": bool((trace or {}).get("low_yield_retry")),
+                "counts": cls._diagnostic_counts(diagnostics, accepted, rejected),
+            },
+        )
 
     @staticmethod
     def _document_led_reason(

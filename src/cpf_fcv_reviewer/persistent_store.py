@@ -345,6 +345,26 @@ class SQLiteSessionStore:
                 )
             return len(rows)
 
+    def queue_position(self, session_id: str) -> int:
+        """Number of queued reviews ahead of this one; 0 if running or not queued."""
+        now = self._now()
+        with self._lock, self._connect() as connection:
+            self._purge_expired(connection, now)
+            row = connection.execute(
+                "SELECT status, updated_at FROM sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is None or row[0] != "queued":
+                return 0
+            return connection.execute(
+                """
+                SELECT COUNT(*) FROM sessions
+                WHERE status = 'queued'
+                  AND (updated_at < ? OR (updated_at = ? AND session_id < ?))
+                """,
+                (row[1], row[1], session_id),
+            ).fetchone()[0]
+
     def claim_next(self) -> str | None:
         now = self._now()
         with self._lock, self._connect() as connection:

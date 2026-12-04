@@ -39,6 +39,7 @@ from .document_digest import (
     plan_digests,
     segment_evidence,
 )
+from .email_draft import email_failure_reason, generate_peer_email
 from .evidence_builder import build_evidence_pack, build_reproducible_evidence_pack
 from .extraction import (
     PDF_SAMPLING_WARNING_SUFFIX,
@@ -60,6 +61,7 @@ from .fcv_readout import (
 from .follow_on import AnthropicFollowOnGateway
 from .model_gateway import AnthropicModelGateway
 from .orchestrator import ReviewOrchestrator
+from .prior_comments import check_prior_comments, partition_document
 from .prompts import load_prompt
 from .public_research import AnthropicPublicResearchGateway, load_research_prompt
 from .registry import RegistryUnavailable, load_registry_bundle
@@ -122,6 +124,11 @@ PRIMARY_MAX_ARCHIVE_MEMBERS = 512
 # Every package document is read in full by the model; combined size no longer stops
 # a run because oversized packages are digested (see document_digest).
 PACKAGE_MAX_DOCUMENTS = 40
+
+
+def _optional_segment_budget(name: str) -> int:
+    """PDF segments are pages; DOCX/text segments are paragraphs or table rows."""
+    return DIAGNOSTIC_MAX_PAGES if name.lower().endswith(".pdf") else PRIMARY_MAX_SEGMENTS
 DIAGNOSTIC_MAP_MAX_ESTIMATED_INPUT_TOKENS = 800_000
 _DIAGNOSTIC_MAP_SCHEMA_FIELDS = frozenset(
     {
@@ -312,6 +319,7 @@ def _incomplete_document_roles(context: dict) -> frozenset[DocumentRole]:
             incomplete_roles.add(role)
     # A digest is a summary: silence in it is not evidence of absence.
     incomplete_roles.update(context.get("digested_document_roles", ()))
+    incomplete_roles.update(context.get("prior_partitioned_roles", ()))
     return frozenset(incomplete_roles)
 
 
@@ -608,7 +616,7 @@ def _extract_optional_uploads(
                 document = extract_document(
                     data,
                     name,
-                    max_segments=DIAGNOSTIC_MAX_PAGES,
+                    max_segments=_optional_segment_budget(name),
                     max_characters=DIAGNOSTIC_MAX_CHARACTERS,
                     max_uncompressed_bytes=DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
                 )
@@ -681,7 +689,7 @@ def _extract_full_optional_document(upload: dict):
         upload["name"],
         max_pdf_pages=DIAGNOSTIC_MAX_PAGES,
         sample_pdf_across_document=False,
-        max_segments=DIAGNOSTIC_MAX_PAGES,
+        max_segments=_optional_segment_budget(upload["name"]),
         max_characters=DIAGNOSTIC_MAX_CHARACTERS,
         max_uncompressed_bytes=DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
     )
@@ -725,11 +733,15 @@ def _identify_uploaded_diagnostic(context: dict, *, country: str):
 
     Package documents such as a Performance and Learning Review often cite the RRA, so
     a combined search can find two candidates and silently drop RRA alignment. The
-    combined search remains the fallback when the context slot has no single match.
+    combined search remains the fallback when the context slot has no match. Several
+    diagnostics in the context slot (an RRA and its later update) map the most recent;
+    the others stay in the review as thematic context.
     """
     package_documents = tuple(context.get("package_documents", ()))
     context_documents = tuple(context.get("context_documents", ()))
-    in_context = identify_uploaded_diagnostic(context_documents, country=country)
+    in_context = identify_uploaded_diagnostic(
+        context_documents, country=country, prefer_most_recent=True
+    )
     if in_context is not None:
         return replace(
             in_context, source_index=in_context.source_index + len(package_documents)
@@ -922,6 +934,22 @@ def _preserve_research_limitation(context: dict):
     return result.model_copy(update={"limitations": limitations})
 
 
+def _note_model_fallback(context: dict, mai_gateway):
+    """Disclose once when the review model was replaced by the fallback model."""
+    result = context.get("result")
+    if result is None or mai_gateway is None or not hasattr(mai_gateway, "fallback_count"):
+        return result
+    baseline = context.get("model_fallback_baseline", 0)
+    if mai_gateway.fallback_count() <= baseline:
+        return result
+    from .export_docx import FALLBACK_MODEL_LINE
+
+    notice = FALLBACK_MODEL_LINE
+    return result.model_copy(
+        update={"limitations": _append_limitation_once(result.limitations, notice)}
+    )
+
+
 def build_runtime_services(
     config: dict,
     *,
@@ -961,21 +989,65 @@ def build_runtime_services(
                 f"registry entries: {missing}."
             )
 
-    review_model_id = (
-        config.get("ANTHROPIC_REVIEW_MODEL_ID") or config["ANTHROPIC_MODEL_ID"]
-    )
-    if model_gateway is None:
-        model_gateway = AnthropicModelGateway(
-            config["ANTHROPIC_API_KEY"],
-            review_model_id,
+    model_provider = config.get("MODEL_PROVIDER", "anthropic")
+    research_provider = config.get("RESEARCH_PROVIDER", "anthropic")
+    mai_gateway = None
+    mai_research_gateway = None
+    helper_gateway = model_gateway
+    if model_provider == "mai_posit":
+        from .mai_posit import (
+            InstitutionalResearchController,
+            MaiPositModelGateway,
+            MaiPositResearchGateway,
+            NoBroadWebSearch,
         )
-    if follow_on_gateway is None:
-        follow_on_gateway = AnthropicFollowOnGateway(
-            config["ANTHROPIC_API_KEY"],
-            config["ANTHROPIC_MODEL_ID"],
+
+        review_model_id = (
+            config.get("MAI_REVIEW_MODEL_ID") or config["MAI_MODEL_ID"]
         )
+        mai_kwargs = {
+            "base_url": config["MAI_BASE_URL"],
+            "team_name": config.get("MAI_TEAM_NAME", ""),
+            "source_type": config.get("MAI_SOURCE_TYPE", "job"),
+            "integration_guid": config.get("MAI_OAUTH_INTEGRATION_GUID", ""),
+        }
+        if model_gateway is None:
+            mai_gateway = MaiPositModelGateway(
+                model_id=review_model_id,
+                fallback_model_id=config["MAI_MODEL_ID"],
+                **mai_kwargs,
+            )
+            model_gateway = mai_gateway
+            helper_gateway = MaiPositModelGateway(
+                model_id=config["MAI_MODEL_ID"], **mai_kwargs
+            )
+        elif isinstance(model_gateway, MaiPositModelGateway):
+            mai_gateway = model_gateway
+            helper_gateway = model_gateway
+        if follow_on_gateway is None:
+            follow_on_gateway = (
+                helper_gateway
+                if isinstance(helper_gateway, MaiPositModelGateway)
+                else MaiPositModelGateway(model_id=config["MAI_MODEL_ID"], **mai_kwargs)
+            )
+    else:
+        review_model_id = (
+            config.get("ANTHROPIC_REVIEW_MODEL_ID") or config["ANTHROPIC_MODEL_ID"]
+        )
+        if model_gateway is None:
+            model_gateway = AnthropicModelGateway(
+                config["ANTHROPIC_API_KEY"],
+                review_model_id,
+            )
+            helper_gateway = model_gateway
+        if follow_on_gateway is None:
+            follow_on_gateway = AnthropicFollowOnGateway(
+                config["ANTHROPIC_API_KEY"],
+                config["ANTHROPIC_MODEL_ID"],
+            )
     if research_controller is None:
         recovery_gateway = None
+        controller_cls = ResearchController
         if research_gateway is None:
             from .curated_research import (
                 BoundedInstitutionalClient,
@@ -988,12 +1060,40 @@ def build_runtime_services(
                 ),
                 reliefweb_app_name=config.get("RELIEFWEB_APP_NAME", ""),
             )
-            research_gateway = AnthropicPublicResearchGateway(
-                config["ANTHROPIC_API_KEY"],
-                config["ANTHROPIC_MODEL_ID"],
-                timeout_seconds=config["RESEARCH_ATTEMPT_TIMEOUT_SECONDS"],
-            )
-        research_controller = ResearchController(
+            if research_provider == "mai_google":
+                from .mai_posit import MaiPositResearchGateway
+
+                research_gateway_source = (
+                    helper_gateway
+                    if helper_gateway is not None
+                    else mai_gateway
+                )
+                if research_gateway_source is None:
+                    research_gateway_source = MaiPositModelGateway(
+                        model_id=config["MAI_MODEL_ID"],
+                        base_url=config["MAI_BASE_URL"],
+                        team_name=config.get("MAI_TEAM_NAME", ""),
+                        source_type=config.get("MAI_SOURCE_TYPE", "job"),
+                        integration_guid=config.get("MAI_OAUTH_INTEGRATION_GUID", ""),
+                    )
+                mai_research_gateway = MaiPositResearchGateway(
+                    research_gateway_source,
+                    gemini_model_id=config["MAI_GEMINI_MODEL_ID"],
+                    timeout_seconds=config["RESEARCH_ATTEMPT_TIMEOUT_SECONDS"],
+                )
+                research_gateway = mai_research_gateway
+            elif research_provider == "institutional":
+                from .mai_posit import InstitutionalResearchController, NoBroadWebSearch
+
+                research_gateway = NoBroadWebSearch()
+                controller_cls = InstitutionalResearchController
+            else:
+                research_gateway = AnthropicPublicResearchGateway(
+                    config["ANTHROPIC_API_KEY"],
+                    config["ANTHROPIC_MODEL_ID"],
+                    timeout_seconds=config["RESEARCH_ATTEMPT_TIMEOUT_SECONDS"],
+                )
+        research_controller = controller_cls(
             research_gateway,
             max_attempts=config["RESEARCH_MAX_ATTEMPTS"],
             minimum_claims=config["RESEARCH_MINIMUM_CLAIMS"],
@@ -1006,6 +1106,46 @@ def build_runtime_services(
 
     prohibited_terms = {term for entry in bundle.entries for term in entry.prohibited_terms}
     registry_entry_ids = {entry.entry_id for entry in bundle.entries}
+
+    def partition_supporting_sources(context, *, full=False):
+        prior_sources = context.setdefault("prior_sources", {})
+        for prefix, role in (("package", DocumentRole.PACKAGE), ("context", DocumentRole.CONTEXT)):
+            documents = context.get(f"{prefix}_documents", ())
+            uploads = context.get(f"{prefix}_document_uploads", ())
+            pairs = uploads or tuple((index, None) for index in range(1, len(documents) + 1))
+            kept_documents, kept_uploads = [], []
+            diagnostic_position = (
+                context.get("diagnostic_document_position")
+                if context.get("diagnostic_document_role") is role else None
+            )
+            for position, (document, upload_pair) in enumerate(
+                zip(documents, pairs, strict=True)
+            ):
+                current, prior = partition_document(document)
+                if prior is not None and not full and upload_pair[1] is not None:
+                    document = _extract_full_optional_document(upload_pair[1])
+                    current, prior = partition_document(document)
+                if prior is not None:
+                    prior_sources[(prefix, upload_pair[0])] = prior
+                    if current is not None:
+                        context.setdefault("prior_partitioned_roles", set()).add(role)
+                    notice = (
+                        f"{document.name}: earlier review comments were separated "
+                        "from the independent assessment."
+                    )
+                    context["extraction_warnings"] = _append_limitation_once(
+                        tuple(context.get("extraction_warnings", ())), notice,
+                    )
+                if current is not None:
+                    if position == diagnostic_position:
+                        context["diagnostic_document_position"] = len(kept_documents)
+                        if full:
+                            context["full_diagnostic_document"] = current
+                    kept_documents.append(current)
+                    kept_uploads.append(upload_pair)
+            context[f"{prefix}_documents"] = tuple(kept_documents)
+            if uploads:
+                context[f"{prefix}_document_uploads"] = tuple(kept_uploads)
 
     def extract_uploaded_documents(context):
         payload = context.get("payload")
@@ -1031,6 +1171,14 @@ def build_runtime_services(
             *package_warnings,
             *context_warnings,
         )
+        partition_supporting_sources(context)
+        for index, upload in enumerate(payload.get("previous_comments", ()), 1):
+            try:
+                document = _extract_full_optional_document(upload)
+                require_readable_primary(document)
+                context["prior_sources"][("previous", index)] = document
+            except (ValueError, *EXPECTED_OPTIONAL_EXTRACTION_ERRORS):
+                context["prior_comment_error"] = "followup_coverage_unavailable"
         return context
 
     def _supporting_document_evidence(context, package_documents, context_documents):
@@ -1058,7 +1206,7 @@ def build_runtime_services(
             if position in context_digests
         ]
         outcomes = digest_documents(
-            model_gateway,
+            helper_gateway,
             jobs,
             on_complete=(
                 (lambda done, total: emit(
@@ -1207,6 +1355,7 @@ def build_runtime_services(
                 confidence="high",
             )
             for entry in bundle.entries
+            if not entry.entry_id.startswith("STYLE-CPF-")
         )
         if used_evidence_ids.intersection(
             item.evidence_id for item in registry_evidence
@@ -1246,6 +1395,12 @@ def build_runtime_services(
             "review": load_prompt("review").encode("utf-8"),
             "repair": load_prompt("repair").encode("utf-8"),
         }
+        if context.get("prior_sources"):
+            prompt_bytes["prior_comments"] = load_prompt("prior_comments").encode("utf-8")
+        if payload.get("coordinator_review_version") == 2 and config.get(
+            "ENABLE_PEER_EMAIL_DRAFT", False
+        ):
+            prompt_bytes["peer_email"] = load_prompt("peer_email").encode("utf-8")
         context["evidence_pack"] = build_reproducible_evidence_pack(
             run_id=context["assessment_id"],
             created_at=datetime.now(UTC),
@@ -1262,7 +1417,15 @@ def build_runtime_services(
             current_evidence_limitation=_normalize_limitation(
                 context["research_result"].limitation
             ),
-            guidance=review_focus,
+            guidance=(
+                json.dumps({
+                    "review_focus": review_focus,
+                    "review_questions": payload.get("review_questions", ""),
+                    "framing_override": payload.get("framing_override", ""),
+                }, sort_keys=True)
+                if payload.get("review_questions") or payload.get("framing_override")
+                else review_focus
+            ),
             prompt_bytes=prompt_bytes,
             model_id=review_model_id,
             source_scan_at=datetime.now(UTC),
@@ -1279,9 +1442,20 @@ def build_runtime_services(
             parent_run_id=payload.get("parent_assessment_id"),
         )
         pack = context["evidence_pack"]
+        if payload.get("coordinator_review_version") == 2:
+            pack = pack.model_copy(update={"metadata": pack.metadata.model_copy(update={
+                "schema_version": "2.1.0",
+                "rubric_version": "2.1.0",
+                "prompt_bundle_version": "2.1.0",
+                "app_release": config.get("APP_RELEASE", "dev"),
+                "registry_versions": {"bundle": bundle.version},
+            })})
         context["evidence_pack"] = pack.model_copy(update={
             "metadata": pack.metadata.model_copy(update={
                 "diagnostic_provenance": context.get("diagnostic_provenance"),
+                "research_diagnostics": getattr(
+                    context["research_result"], "diagnostics", None
+                ),
             }),
         })
         return context
@@ -1332,14 +1506,14 @@ def build_runtime_services(
                 "The diagnostic was too large to map within the safe input budget.",
             )
         try:
-            diagnostic_map = model_gateway.generate(
+            diagnostic_map = helper_gateway.generate(
                 prompt_name="diagnostic_map",
                 payload=mapping_payload,
                 output_type=DiagnosticMap,
             )
         except ValidationError as error:
             try:
-                diagnostic_map = model_gateway.generate(
+                diagnostic_map = helper_gateway.generate(
                     prompt_name="diagnostic_map",
                     payload={
                         **mapping_payload,
@@ -1425,6 +1599,8 @@ def build_runtime_services(
     def mark_step(name):
         def step(context):
             context.setdefault("completed_steps", []).append(name)
+            if mai_gateway is not None and hasattr(mai_gateway, "fallback_count"):
+                context.setdefault("model_fallback_baseline", mai_gateway.fallback_count())
             if name == "extract":
                 return extract_uploaded_documents(context)
             if name == "resolve_sources" and "source_candidates" in context:
@@ -1443,8 +1619,11 @@ def build_runtime_services(
                     current_context_readout=(
                         readout_payload(readout) if readout is not None else None
                     ),
+                    review_questions=context.get("payload", {}).get("review_questions", "")[:4000],
+                    framing_override=context.get("payload", {}).get("framing_override", ""),
                 )
                 context["result"] = _preserve_research_limitation(context)
+                context["result"] = _note_model_fallback(context, mai_gateway)
             if name == "research":
                 payload = context.get("payload", {})
                 uploaded_diagnostic = _identify_uploaded_diagnostic(
@@ -1472,7 +1651,7 @@ def build_runtime_services(
                             upload["bytes"],
                             upload["name"],
                             max_pdf_pages=DIAGNOSTIC_MAX_PAGES,
-                            max_segments=DIAGNOSTIC_MAX_PAGES,
+                            max_segments=_optional_segment_budget(upload["name"]),
                             max_characters=DIAGNOSTIC_MAX_CHARACTERS,
                             max_uncompressed_bytes=DIAGNOSTIC_MAX_UNCOMPRESSED_BYTES,
                         )
@@ -1509,6 +1688,7 @@ def build_runtime_services(
                     )
                 _reextract_full_package_documents(context)
                 _reextract_full_context_documents(context)
+                partition_supporting_sources(context, full=True)
                 review_date = review_date_provider()
                 dated_diagnostic = (
                     uploaded_diagnostic
@@ -1564,7 +1744,7 @@ def build_runtime_services(
                     readout_error = None
                     try:
                         readout = generate_fcv_readout(
-                            model_gateway,
+                            helper_gateway,
                             country=payload["country"],
                             review_date=review_date,
                             reference_start_date=(
@@ -1597,6 +1777,56 @@ def build_runtime_services(
                 context["validation_issues"] = review_validation_issues(context)
             if name == "render" and "result" not in context:
                 raise RuntimeError("Review result is unavailable.")
+            if name == "render" and context.get("prior_sources"):
+                evidence = {
+                    item.evidence_id: item for item in context["evidence_pack"].evidence
+                }
+                try:
+                    report, prior_evidence = check_prior_comments(
+                        context["result"], evidence, tuple(context["prior_sources"].values()),
+                        helper_gateway, prohibited_terms=prohibited_terms,
+                        incomplete_document_roles=_incomplete_document_roles(context),
+                    )
+                    context["prior_comment_report"] = report.model_dump(mode="json")
+                    context["evidence_by_id"] = {
+                        item.evidence_id: item.model_dump(mode="json")
+                        for item in (*evidence.values(), *prior_evidence)
+                    }
+                except Exception:
+                    # This optional pass must not discard the independently validated note.
+                    context["prior_comment_error"] = "followup_unavailable"
+                    context["_emit"]("prior_comment_unavailable", {"error": "followup_unavailable"})
+            if (
+                name == "render"
+                and config.get("ENABLE_PEER_EMAIL_DRAFT", False)
+                and context["result"].metadata.schema_version.startswith("2.")
+            ):
+                context["peer_email"] = None
+                context["_emit"]("email_draft_start", {})
+                try:
+                    email = generate_peer_email(
+                        context["result"], helper_gateway,
+                        review_questions=context.get("payload", {}).get("review_questions", ""),
+                        follow_through=context.get("prior_comment_report"),
+                        style_entries=tuple(
+                            entry for entry in bundle.entries
+                            if entry.entry_id.startswith("STYLE-CPF-")
+                        ),
+                        prohibited_terms=prohibited_terms,
+                        evidence={
+                            item.evidence_id: item for item in context["evidence_pack"].evidence
+                        },
+                    )
+                    context["peer_email"] = email.model_dump(mode="json")
+                    context["_emit"]("email_draft_ready", {})
+                except Exception as exc:
+                    context["email_error"] = "email_draft_unavailable"
+                    context["_emit"](
+                        "email_draft_unavailable", {
+                            "error": "email_draft_unavailable",
+                            "reason": email_failure_reason(exc),
+                        },
+                    )
             return context
 
         return step
@@ -1641,9 +1871,14 @@ def build_runtime_services(
         steps=tuple((name, mark_step(name)) for name in STEP_NAMES),
         repair=repair,
     )
-    return {
+    services = {
         "follow_on_gateway": follow_on_gateway,
         "review_orchestrator": orchestrator,
         "registry_bundle": bundle,
         "research_controller": research_controller,
     }
+    if mai_gateway is not None:
+        services["mai_gateway"] = mai_gateway
+    if mai_research_gateway is not None:
+        services["mai_research_gateway"] = mai_research_gateway
+    return services

@@ -209,3 +209,49 @@ def test_worker_fallback_removes_saved_output_before_failure(tmp_path, make_vali
     response = client.get(f"/api/reviews/{assessment_id}/result")
     assert response.status_code == 202
     assert response.get_json() == {"status": "failed"}
+
+
+def test_worker_runs_at_most_two_reviews_at_once_and_queues_the_third(monkeypatch):
+    from threading import Lock
+
+    class QueueStore(ClaimingStore):
+        def __init__(self):
+            super().__init__()
+            self.lock = Lock()
+            self.claims = ["a", "b", "c"]
+
+        def claim_next(self):
+            with self.lock:
+                return self.claims.pop(0) if self.claims else None
+
+    store = QueueStore()
+    release = Event()
+    lock = Lock()
+    active = {"now": 0, "peak": 0}
+    started = []
+
+    def fake_run(app, assessment_id):
+        with lock:
+            active["now"] += 1
+            active["peak"] = max(active["peak"], active["now"])
+            started.append(assessment_id)
+        release.wait(timeout=5)
+        with lock:
+            active["now"] -= 1
+
+    monkeypatch.setattr("cpf_fcv_reviewer.routes.run_assessment", fake_run)
+    worker = PersistentAssessmentWorker("app", store, poll_seconds=0.01)
+    worker.start()
+    deadline = time.monotonic() + 2
+    while len(started) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    assert sorted(started) == ["a", "b"]
+    assert active["peak"] == 2
+    release.set()
+    deadline = time.monotonic() + 2
+    while len(started) < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    worker.stop()
+    assert started == ["a", "b", "c"]
+    assert active["peak"] == 2

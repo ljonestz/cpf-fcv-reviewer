@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from math import isfinite
 from numbers import Real
@@ -778,6 +779,14 @@ def _crisis_group_date(value: object) -> date | None:
         return None
     try:
         return datetime.strptime(text, "%A, %B %d, %Y - %H:%M").date()
+    except ValueError:
+        pass
+    try:
+        return parsedate_to_datetime(text).date()
+    except (TypeError, ValueError):
+        pass
+    try:
+        return date.fromisoformat(text[:10]) if len(text) >= 10 else None
     except ValueError:
         return None
 

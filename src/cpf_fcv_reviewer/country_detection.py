@@ -228,6 +228,51 @@ COUNTRY_ALIASES: dict[str, tuple[str, ...]] = {
     "Zimbabwe": (),
 }
 
+# Curated adjective/plural forms used by research country checks. Ambiguous forms
+# ("Congolese", "Dominican", "Indian", "Georgian") are deliberately omitted. Neighbour
+# guards rely on longer forms such as "South Sudanese" and "Bissau-Guinean" being
+# listed under their own country so they can be removed before matching.
+DEMONYMS: dict[str, tuple[str, ...]] = {
+    "Afghanistan": ("Afghan", "Afghans"),
+    "Burkina Faso": ("Burkinabe", "Burkinabè"),
+    "Burundi": ("Burundian", "Burundians"),
+    "Cameroon": ("Cameroonian", "Cameroonians"),
+    "Central African Republic": ("Central African", "Central Africans"),
+    "Chad": ("Chadian", "Chadians"),
+    "Colombia": ("Colombian", "Colombians"),
+    "Cote d'Ivoire": ("Ivorian", "Ivorians"),
+    "Equatorial Guinea": ("Equatorial Guinean", "Equatorial Guineans"),
+    "Eritrea": ("Eritrean", "Eritreans"),
+    "Ethiopia": ("Ethiopian", "Ethiopians"),
+    "Guinea": ("Guinean", "Guineans"),
+    "Guinea-Bissau": ("Bissau-Guinean", "Bissau-Guineans"),
+    "Haiti": ("Haitian", "Haitians"),
+    "Iraq": ("Iraqi", "Iraqis"),
+    "Kenya": ("Kenyan", "Kenyans"),
+    "Lebanon": ("Lebanese",),
+    "Liberia": ("Liberian", "Liberians"),
+    "Libya": ("Libyan", "Libyans"),
+    "Mali": ("Malian", "Malians"),
+    "Mauritania": ("Mauritanian", "Mauritanians"),
+    "Mozambique": ("Mozambican", "Mozambicans"),
+    "Myanmar": ("Burmese",),
+    "Niger": ("Nigerien", "Nigeriens"),
+    "Nigeria": ("Nigerian", "Nigerians"),
+    "Pakistan": ("Pakistani", "Pakistanis"),
+    "Papua New Guinea": ("Papua New Guinean", "Papua New Guineans"),
+    "Rwanda": ("Rwandan", "Rwandans"),
+    "Senegal": ("Senegalese",),
+    "Sierra Leone": ("Sierra Leonean", "Sierra Leoneans"),
+    "Somalia": ("Somali", "Somalis"),
+    "South Sudan": ("South Sudanese",),
+    "Sudan": ("Sudanese",),
+    "Syria": ("Syrian", "Syrians"),
+    "Uganda": ("Ugandan", "Ugandans"),
+    "Ukraine": ("Ukrainian", "Ukrainians"),
+    "Yemen": ("Yemeni", "Yemenis"),
+    "Zimbabwe": ("Zimbabwean", "Zimbabweans"),
+}
+
 
 def _registry_key(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value)

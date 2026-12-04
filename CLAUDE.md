@@ -25,10 +25,11 @@ The public Render prototype and the future internal ITS version are separate tra
 .\.venv\Scripts\python.exe -m flask --app cpf_fcv_reviewer.app run
 ```
 
-Use **Download five-minute readout** or **Download full detailed note** for an active review.
-Both use `GET /api/reviews/<assessment_id>/export.docx`; add `?view=summary` for the five-minute Word download.
-Word exports omit the website-only basis/limitations section and start with a language-model
-caution about findings, exact dates and expert consultation. Keep layouts editable: native
+Use **Download Word report** for an active review: `GET /api/reviews/<assessment_id>/export.docx`
+returns the detailed note (the five-minute readout is website-only; `?view=summary` returns 400).
+Word exports end with "Basis and limitations" (framing, documents, sources, deduplicated
+flags) and start with a language-model caution about findings, exact dates and expert
+consultation. Body paragraphs of two or more sentences have a bold first sentence. Keep layouts editable: native
 paragraph styles, left alignment, one-inch margins and no floating text boxes. The
 full-width navy running banner uses one header paragraph with shading, negative
 horizontal indents, zero header distance, exact 42.5-point line height, white text,

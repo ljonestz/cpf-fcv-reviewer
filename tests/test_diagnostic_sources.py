@@ -268,3 +268,17 @@ def test_invalid_calendar_year_remains_unestablished():
 
     source = document("RRA.docx", "Publication: June 0000")
     assert diagnostic_provenance(source).publication_date is None
+
+
+def test_prefer_most_recent_picks_rra_then_latest_dated():
+    documents = (
+        document("Benin Accepted Equivalent Diagnostic.pdf", "Benin"),
+        document("Benin RRA.pdf", "Benin Risk and Resilience Assessment"),
+        document("Benin RRA update.pdf", "Benin Risk and Resilience Assessment\nMay 2025"),
+    )
+
+    result = identify_uploaded_diagnostic(
+        documents, country="Benin", prefer_most_recent=True
+    )
+
+    assert result is not None and result.source_index == 2
