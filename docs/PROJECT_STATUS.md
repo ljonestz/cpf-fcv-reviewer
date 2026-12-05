@@ -1,5 +1,17 @@
 # Project status
 
+## 2026-12-05 Live state at handover
+
+The live Posit release is `b1184d5`; `/health` returns ok, with persistent storage and the worker alive. Two more paid runs, Yemen (ROC/OC) and Somalia (Decision Review), completed on `192bc8c`; see `docs/validation/2026-12-05-yemen-somalia-live-runs.md`. Seven paid runs are used of the owner's budget of about 15. The pushed branch is `feat/posit-pilot-readiness`, and no PR has been opened yet.
+
+Next actions:
+- set `RELIEFWEB_APP_NAME`, which needs the owner's approved appname;
+- persist the digest exclusion reason;
+- map hosts to publisher names;
+- test concept_review and early_drafting;
+- test French input;
+- make storage survive redeploys.
+
 ## 2026-12-04 Word export aligned with the FCV Project Screener
 
 At the owner's request, the Word note now matches the Project Screener's Word style. The changes:
