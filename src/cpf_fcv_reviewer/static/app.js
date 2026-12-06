@@ -660,7 +660,7 @@ function labelledParagraph(label, value, className) {
   return paragraph;
 }
 
-function splitNarrativeIntoChunks(value) {
+function splitSentences(value) {
   const source = String(value || "").trim();
   if (!source) return [];
   let sentences = [];
@@ -673,6 +673,11 @@ function splitNarrativeIntoChunks(value) {
       .map((sentence) => sentence.trim())
       .filter(Boolean);
   }
+  return sentences;
+}
+
+function splitNarrativeIntoChunks(value) {
+  const sentences = splitSentences(value);
   const chunks = [];
   for (let index = 0; index < sentences.length; index += 4) {
     chunks.push(sentences.slice(index, index + 4));
@@ -693,7 +698,7 @@ function appendInlineProse(node, value) {
   }
 }
 
-function renderNarrative(value, className = "") {
+function renderNarrative(value, className = "", {leadBold = false} = {}) {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
   for (const block of String(value || "").trim().split(/\n\s*\n/).filter(Boolean)) {
     const lines = block.split(/\n/);
@@ -708,7 +713,13 @@ function renderNarrative(value, className = "") {
     } else {
       const paragraph = document.createElement("p");
       paragraph.className = className ? "narrative-chunk " + className : "narrative-chunk";
-      appendInlineProse(paragraph, block.replace(/^#{1,6}\s+/, ""));
+      const cleaned = block.replace(/^#{1,6}\s+/, "");
+      const sentences = leadBold && !cleaned.includes("**") ? splitSentences(cleaned) : [];
+      if (sentences.length >= 2) {
+        paragraph.append(text("strong", sentences[0]), document.createTextNode(" " + sentences.slice(1).join(" ")));
+      } else {
+        appendInlineProse(paragraph, cleaned);
+      }
       fragment.append(paragraph);
     }
   }
@@ -724,6 +735,10 @@ function renderDisclosure(label, className, content) {
 }
 
 function renderReadoutBlock(title, value) {
+  return renderReadoutSectionBlock(title, value);
+}
+
+function renderReadoutSectionBlock(title, value, {leadBold = false} = {}) {
   const block = document.createElement("div");
   block.className = "readout-block";
   // Basis and limitations states the limited-framing mode; drop a leading label.
@@ -731,7 +746,7 @@ function renderReadoutBlock(title, value) {
     ? value.replace(/^\s*limited\s+fcv\s+diagnostic[- ]framing(?:\s+assessment)?\s*[:.\-]\s*(\S)/i,
       (_m, first) => first.toUpperCase())
     : value;
-  block.append(text("h3", title, "fr-h2c"), renderNarrative(cleaned, "readout-prose"));
+  block.append(text("h3", title, "fr-h2c"), renderNarrative(cleaned, "readout-prose", {leadBold}));
   return block;
 }
 
@@ -790,14 +805,14 @@ function renderCorporateCheckpoints(result) {
   if ((envelope.evidence_ids || []).length) {
     fragment.append(
       text("h3", "IDA21 FCV Policy Commitment", "fr-h2c"),
-      renderNarrative(ida.note, "fr-p"),
+      renderNarrative(ida.note, "fr-p", {leadBold: true}),
       text("h3", "FCV Envelope alignment", "fr-h2c"),
-      renderNarrative(envelope.note, "fr-p"),
+      renderNarrative(envelope.note, "fr-p", {leadBold: true}),
     );
   } else {
     fragment.append(
-      renderNarrative(ida.note, "fr-p"),
-      renderNarrative(envelope.note, "fr-p"),
+      renderNarrative(ida.note, "fr-p", {leadBold: true}),
+      renderNarrative(envelope.note, "fr-p", {leadBold: true}),
     );
   }
   return fragment;
@@ -820,10 +835,10 @@ function renderCmuDownstreamNotes(result) {
     // The stage-aware close replaces the cmu_check notes; "For operations" stays.
     const operations = notes.filter((item) => item.category === "downstream_operations");
     if (operations.length) fragment.append(text("h3", stageCloseLabel(result), "fr-h2c"));
-    fragment.append(renderNarrative(result.review_close, "fr-p"));
+    fragment.append(renderNarrative(result.review_close, "fr-p", {leadBold: true}));
     if (operations.length) {
       fragment.append(text("h3", "For operations", "fr-h2c"));
-      for (const item of operations) fragment.append(renderNarrative(item.note, "fr-p"));
+      for (const item of operations) fragment.append(renderNarrative(item.note, "fr-p", {leadBold: true}));
     }
     return fragment;
   }
@@ -838,7 +853,7 @@ function renderCmuDownstreamNotes(result) {
     const items = notes.filter((item) => item.category === category);
     if (!items.length) continue;
     fragment.append(text("h3", heading, "fr-h2c"));
-    for (const item of items) fragment.append(renderNarrative(item.note, "fr-p"));
+    for (const item of items) fragment.append(renderNarrative(item.note, "fr-p", {leadBold: true}));
   }
   return fragment;
 }
@@ -1073,9 +1088,31 @@ function priorityAreaAnchorIds(result) {
   );
 }
 
+function illustrativeWordingPlacement(area, docType) {
+  const destLabels = {
+    cpf_text: `Draft ${docType} text`,
+    results_framework: "Results framework",
+    meeting_record: "Review meeting record",
+    annual_business_planning: "Annual business planning",
+  };
+  const destLabel = destLabels[area?.destination] || "";
+  const loc = area?.target_locator || {};
+  const heading = String(loc.heading || "").trim();
+  const page = loc.page;
+  const element = String(loc.element || "").trim();
+  let locPart = "";
+  if (heading && page) locPart = `"${heading}" (p. ${page})`;
+  else if (heading) locPart = `"${heading}"`;
+  else if (page) locPart = `p. ${page}`;
+  else if (element) locPart = element;
+  if (destLabel && locPart) return `${destLabel} - ${locPart}`;
+  return destLabel || locPart;
+}
+
 function renderPriorityAreas(result, anchorIds) {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
   const core = Boolean(result.core_findings?.length);
+  const docType = reportDocType(result);
   if (!core) {
     fragment.append(text("h2", "Priority areas for strengthening"));
   }
@@ -1130,11 +1167,12 @@ function renderPriorityAreas(result, anchorIds) {
       body.append(renderNarrative(
         [area.assessment, area.why_it_matters].filter(Boolean).join(" "),
         "priority-assessment",
+        {leadBold: true},
       ));
       const action = document.createElement("div");
       action.className = "fr-action";
       action.append(
-        renderNarrative(area.recommended_action, "recommended-action"),
+        renderNarrative(area.recommended_action, "recommended-action", {leadBold: true}),
         makeCopyButton(() => area.recommended_action, `Copy suggested action for ${area.heading}`),
       );
       body.append(action);
@@ -1143,11 +1181,22 @@ function renderPriorityAreas(result, anchorIds) {
         wording.className = "fr-draft fr-wording";
         const wordingHeader = document.createElement("div");
         wordingHeader.className = "fr-draft-hd";
-        wordingHeader.append(
+        const labelWrap = document.createElement("span");
+        labelWrap.className = "fr-draft-lbl-wrap";
+        labelWrap.append(
           text("span", "Illustrative wording", "fr-draft-lbl"),
+          text("span", " (sample text to consider)", "fr-draft-note"),
+        );
+        wordingHeader.append(
+          labelWrap,
           makeCopyButton(() => area.illustrative_wording, `Copy illustrative wording for ${area.heading}`),
         );
-        wording.append(wordingHeader, renderNarrative(area.illustrative_wording, "fr-wording-text"));
+        wording.append(wordingHeader);
+        const placement = illustrativeWordingPlacement(area, docType);
+        if (placement) {
+          wording.append(text("p", `Where to consider adding: ${placement}`, "fr-wording-target"));
+        }
+        wording.append(renderNarrative(area.illustrative_wording, "fr-wording-text"));
         body.append(wording);
       }
     } else {
@@ -1639,7 +1688,7 @@ function renderDetailedAnalysisView(result, includeBasis = true) {
     overallSec.className = "fr-section";
     overallSec.append(
       header("sec-overall", "Overall assessment"),
-      renderNarrative(result.overall_read, "overall-read"),
+      renderNarrative(result.overall_read, "overall-read", {leadBold: true}),
     );
     fragment.append(overallSec);
 
@@ -1648,13 +1697,15 @@ function renderDetailedAnalysisView(result, includeBasis = true) {
     fitSec.className = "fr-section";
     fitSec.append(
       header("sec-fit", fitHeading()),
-      renderReadoutBlock(
+      renderReadoutSectionBlock(
         `How well does the draft ${docType} respond to the RRA and current FCV dynamics?`,
         result.alignment_readout,
+        {leadBold: true},
       ),
-      renderReadoutBlock(
+      renderReadoutSectionBlock(
         `How does the draft ${docType} contribute to current FCV Strategy priorities?`,
         result.strategy_readout,
+        {leadBold: true},
       ),
     );
     fragment.append(fitSec);
@@ -2548,7 +2599,7 @@ function renderCoreFindings(result) {
     );
     item.append(
       text("h3", `${index + 1}. ${questionText}`, "core-finding-question"),
-      renderNarrative(finding.assessment),
+      renderNarrative(finding.assessment, "", {leadBold: true}),
     );
     section.append(item);
   }

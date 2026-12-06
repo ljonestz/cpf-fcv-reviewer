@@ -1114,6 +1114,10 @@ def _apply_report_layout(document: Document, *, created_at: datetime) -> None:
             label.font.size = Pt(7)
             label.font.color.rgb = CYAN
             for run in paragraph.runs[1:]:
+                if run.font.color.rgb == MUTED:
+                    if run.font.size is None:
+                        run.font.size = Pt(8.5)
+                    continue
                 run.font.size = Pt(9.5)
                 run.font.color.rgb = RGBColor(0x2B, 0x3A, 0x48)
         elif paragraph.text.startswith("Status and confidence:"):
@@ -1438,11 +1442,53 @@ def _add_basis_and_limitations(
     document.add_paragraph(CLOSING_BOUNDARY)
 
 
-def _add_illustrative_wording(document: Document, wording: str) -> None:
+def _illustrative_wording_placement(area, doc_type: str) -> str:
+    dest = getattr(area, "destination", None)
+    dest_labels = {
+        "cpf_text": f"Draft {doc_type} text",
+        "results_framework": "Results framework",
+        "meeting_record": "Review meeting record",
+        "annual_business_planning": "Annual business planning",
+    }
+    dest_label = dest_labels.get(dest or "", "")
+    locator = getattr(area, "target_locator", None)
+    heading = (getattr(locator, "heading", None) or "").strip() if locator else ""
+    page = getattr(locator, "page", None) if locator else None
+    element = (getattr(locator, "element", None) or "").strip() if locator else ""
+    if heading and page:
+        loc_part = f'"{heading}" (p. {page})'
+    elif heading:
+        loc_part = f'"{heading}"'
+    elif page:
+        loc_part = f"p. {page}"
+    elif element:
+        loc_part = element
+    else:
+        loc_part = ""
+    if dest_label and loc_part:
+        return f"{dest_label} - {loc_part}"
+    return dest_label or loc_part
+
+
+def _add_illustrative_wording(
+    document: Document,
+    wording: str,
+    *,
+    placement: str = "",
+) -> None:
     paragraph = document.add_paragraph()
     _styled_run(paragraph, "Illustrative wording", bold=True)
+    _styled_run(paragraph, " (sample text to consider)", size=8.5, color=MUTED)
+    if placement:
+        paragraph.add_run().add_break()
+        _styled_run(
+            paragraph,
+            f"Where to consider adding: {_xml_safe(placement)}",
+            size=8.5,
+            color=MUTED,
+        )
     paragraph.add_run().add_break()
-    _styled_run(paragraph, " ".join(wording.split()), italic=True)
+    _styled_run(paragraph, _xml_safe(" ".join(wording.split())), italic=True)
 
 
 def build_docx(
@@ -1568,7 +1614,11 @@ def build_docx(
                 )
                 _add_readable_paragraph(document, area.recommended_action, lead_bold=True)
                 if area.illustrative_wording.strip():
-                    _add_illustrative_wording(document, area.illustrative_wording)
+                    _add_illustrative_wording(
+                        document,
+                        area.illustrative_wording,
+                        placement=_illustrative_wording_placement(area, doc_type),
+                    )
             else:
                 _add_readable_paragraph(document, area.assessment)
                 _add_readable_paragraph(document, area.why_it_matters)

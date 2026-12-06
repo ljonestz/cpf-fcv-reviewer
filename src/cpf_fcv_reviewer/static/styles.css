@@ -779,7 +779,9 @@ dialog.hiw-modal::backdrop { background: rgba(0, 34, 68, .48); }
   margin: 12px 0 0;
 }
 .fr-draft-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.fr-draft-lbl-wrap { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
 .fr-draft-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--fr-blue-text); }
+.fr-draft-note { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--fr-grey, #5f6b7a); }
 .fr-draft .recommended-action { padding: 0; background: transparent; border-radius: 0; }
 .fr-draft .recommended-action > strong:first-child { display: none; }
 
@@ -949,6 +951,7 @@ dialog.hiw-modal::backdrop { background: rgba(0, 34, 68, .48); }
 .fr-readout .fr-action { position: relative; margin: 10px 0; padding-right: 64px; }
 .fr-readout .fr-action .fr-copy { position: absolute; top: 0; right: 0; }
 .fr-readout .fr-wording { border-left: 3px solid var(--teal, #0f766e); }
+.fr-readout .fr-wording-target { font-size: 13px; color: var(--fr-grey, #5f6b7a); font-style: normal; margin: 2px 0 8px; }
 .fr-readout .fr-wording-text, .fr-readout .fr-wording-text * { font-style: italic; }
 .fr-readout .basis-limitations-panel .ev-flag-list { padding-left: 18px; }
 .fr-readout .fr-priority-label { color: var(--fr-grey); font-weight: 400; font-size: 12.5px; white-space: nowrap; }
