@@ -489,20 +489,23 @@ dialog.hiw-modal::backdrop { background: rgba(0, 34, 68, .48); }
 }
 .result-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: 10px 20px;
   padding: 20px 26px 16px;
   background: #f7fafc;
   border-bottom: 1px solid var(--border);
 }
-.result-header > div:first-child { flex: 1; min-width: 0; }
+.result-header > div:first-child { flex: 1 1 320px; min-width: 0; }
 .result-header h2, #result-title { margin: 3px 0 4px; font-size: 22px; overflow-wrap: anywhere; }
 .result-context { margin: 0; color: #475569; font-size: 13px; overflow-wrap: anywhere; }
 .context-framing { display: block; margin-top: 6px; color: #0369a1; font-weight: 600; font-size: 12.5px; }
 #actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; min-width: 0; }
 #actions button { white-space: nowrap; }
 .download-error { width: 100%; margin: 6px 0 0; color: #9b1c1c; font-size: 12.5px; }
+.save-session-reminder { flex: 0 0 100%; margin: 2px 0 0; }
+.failure-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
 
 .llm-caveat, .screener-caveat {
   margin: 16px 26px 0;

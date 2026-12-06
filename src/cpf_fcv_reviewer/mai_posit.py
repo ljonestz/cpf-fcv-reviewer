@@ -30,15 +30,18 @@ from .public_research import (
     CurrentContextClaim,
     ResearchSource,
     SearchArtifact,
+    _clean_publisher_name,
     _country_from_prompt,
     _host_matches,
     _hostname,
+    _is_landing_or_listing_url,
     _is_public_http_url,
     _is_social_media_url,
     _normalize_source_url,
     _parse_source_date,
     _PublicationMetadataParser,
     _publication_date_from_excerpt,
+    _publication_date_from_title,
     _publication_date_from_url,
     _publisher_for_source_url,
     _quote_is_from_source,
@@ -218,6 +221,10 @@ def _iter_converse_stream_events(response: httpx.Response):
 
 class _StreamUnsupported(Exception):
     """The gateway does not expose converse-stream; use plain Converse."""
+
+
+class _IncompleteStreamError(MaiPositUnavailable):
+    """A 200 OK converse-stream terminated before emitting messageStop."""
 
 
 class MaiPositModelGateway:
@@ -414,6 +421,10 @@ class MaiPositModelGateway:
                     output_tokens,
                     max_tokens,
                 )
+                if stop_reason is None:
+                    raise _IncompleteStreamError(
+                        "mAI did not complete normally (stopReason=None)."
+                    )
                 raise MaiPositUnavailable(
                     f"mAI did not complete normally (stopReason={stop_reason})."
                 )
@@ -469,6 +480,12 @@ class MaiPositModelGateway:
                         return self._collect_stream(
                             response, model_id=model_id, max_tokens=max_tokens
                         )
+            except _IncompleteStreamError:
+                if attempt >= 1:
+                    raise
+                logger.warning("mai_posit_stream_incomplete_retry attempt=%d", attempt + 1)
+                self._sleep(TRANSIENT_RETRY_DELAYS_SECONDS[attempt])
+                continue
             except httpx.TimeoutException:
                 raise TimeoutError("mAI request timed out.") from None
             except httpx.HTTPError:
@@ -764,6 +781,7 @@ def _fetch_url_allowed(url: str) -> bool:
         or hostname in {"api.acleddata.com", "api.worldbank.org"}
         or _is_social_media_url(normalized)
         or _host_matches(normalized, ("wikipedia.org",))
+        or _is_landing_or_listing_url(normalized)
     ):
         return False
     return True
@@ -861,12 +879,17 @@ def _fetch_public_article_with_reason(
                     if published
                     else None
                 )
+            title_text = (parser.og_title or " ".join(parser.title_parts)).strip() or urlparse(url).hostname
+            if published is None and date_basis is None:
+                title_date = _publication_date_from_title(title_text)
+                if title_date is not None:
+                    published = title_date
+                    date_basis = "source_excerpt"
             return (
                 {
                     "url": _normalize_source_url(url),
-                    "title": (parser.og_title or " ".join(parser.title_parts)).strip()
-                    or urlparse(url).hostname,
-                    "publisher": _publisher_for_source_url(url) or _hostname(url),
+                    "title": title_text,
+                    "publisher": _clean_publisher_name(url),
                     "published_at": published.isoformat() if published else None,
                     "publication_date_basis": date_basis,
                     "text": text[:24_000],
@@ -1325,11 +1348,15 @@ class MaiPositResearchGateway:
             if len(snippet) < 50:
                 continue
             title = meta.get("title") or urlparse(norm_url).hostname or norm_url
-            pub = _publisher_for_source_url(norm_url) or _hostname(norm_url) or title
+            pub = _clean_publisher_name(norm_url) or title
             probe_src = ResearchSource(title=title, url=norm_url, publisher=pub, excerpt=snippet)
             if not _source_supports_country(probe_src, country, snippet):
                 continue
-            explicit_date = _publication_date_from_excerpt(snippet) or _publication_date_from_url(norm_url)
+            explicit_date = (
+                _publication_date_from_excerpt(snippet)
+                or _publication_date_from_url(norm_url)
+                or _publication_date_from_title(title)
+            )
             articles[norm_url] = {
                 "url": norm_url,
                 "title": title,

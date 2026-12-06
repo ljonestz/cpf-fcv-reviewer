@@ -1226,6 +1226,16 @@ def build_runtime_services(
                 *context.get("extraction_warnings", ()),
                 *(outcome.warning for outcome in outcomes),
             )
+            exclusions = tuple(
+                {"document": outcome.document_name, "reason": outcome.exclusion_reason}
+                for outcome in outcomes
+                if outcome.exclusion_reason
+            )
+            if exclusions:
+                context["digest_exclusions"] = (
+                    *context.get("digest_exclusions", ()),
+                    *exclusions,
+                )
         evidence = []
         for prefix, role, documents in (
             ("package", DocumentRole.PACKAGE, package_documents),
@@ -1456,6 +1466,7 @@ def build_runtime_services(
                 "research_diagnostics": getattr(
                     context["research_result"], "diagnostics", None
                 ),
+                "digest_exclusions": tuple(context.get("digest_exclusions", ())),
             }),
         })
         return context

@@ -51,6 +51,7 @@ class DigestOutcome:
     digest: DocumentDigest | None
     evidence: tuple[EvidenceItem, ...]
     warning: str
+    exclusion_reason: str | None = None
 
 
 def document_characters(document) -> int:
@@ -134,7 +135,7 @@ def _safe_schema_issues(error: ValidationError) -> list[dict[str, object]]:
     return issues
 
 
-def _excluded(document, reason: str) -> DigestOutcome:
+def _excluded(document, reason: str, *, reason_code: str = "excluded") -> DigestOutcome:
     return DigestOutcome(
         document_name=document.name,
         digest=None,
@@ -143,6 +144,7 @@ def _excluded(document, reason: str) -> DigestOutcome:
             f"{document.name}: could not be summarised ({reason}) and was excluded "
             "from the review."
         ),
+        exclusion_reason=reason_code,
     )
 
 
@@ -167,7 +169,7 @@ def digest_document(
         document, role=role, prefix=prefix, document_index=document_index
     )
     if not pages:
-        return _excluded(document, "no extractable text")
+        return _excluded(document, "no extractable text", reason_code="no_text")
     payload = {
         "document_title": document.name,
         "document_role": role.value,
@@ -183,7 +185,7 @@ def digest_document(
         ],
     }
     if _estimated_tokens(payload) > DIGEST_MAX_ESTIMATED_INPUT_TOKENS:
-        return _excluded(document, "too large to read in one request")
+        return _excluded(document, "too large to read in one request", reason_code="too_large")
     try:
         try:
             digest = gateway.generate(
@@ -202,10 +204,18 @@ def digest_document(
             "document_digest_schema_invalid attempt=2 schema_diagnostics=%s",
             json.dumps(_safe_schema_issues(error)),
         )
-        return _excluded(document, "the summary did not satisfy the required schema")
+        return _excluded(
+            document,
+            "the summary did not satisfy the required schema",
+            reason_code="schema_invalid",
+        )
     except Exception as exc:  # noqa: BLE001 - one document must not stop the review
         logger.warning("document_digest_failed error_type=%s", type(exc).__name__)
-        return _excluded(document, "the summary request failed")
+        return _excluded(
+            document,
+            "the summary request failed",
+            reason_code="request_failed",
+        )
 
     page_by_id = {item.evidence_id: item for item in pages}
     cited: list[str] = []

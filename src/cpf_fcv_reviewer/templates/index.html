@@ -68,6 +68,7 @@
             {% if model_provider == 'mai_posit' %}
             <p id="upload-classification-note" class="helper">You may upload documents up to Confidential. Do not upload Strictly Confidential material.</p>
             {% endif %}
+            <p id="language-scope-note" class="helper">English drafts only in this version; French-language packages are not yet supported.</p>
           </div>
           <div class="form-heading-actions">
             <button id="landing-load-session" type="button" class="button-secondary">Load saved session (.json)</button>
@@ -199,7 +200,10 @@
         <p id="research-recovery-message" role="status" aria-live="polite">A sufficient current-country evidence baseline is required before the review note can be completed. Retry research using the uploaded package still held in this temporary session.</p>
         <button id="retry-research" type="button" hidden>Retry research</button>
       </section>
-      <button id="return-to-intake" class="button-secondary" type="button" hidden>Start a new review</button>
+      <div class="failure-actions">
+        <button id="retry-review" type="button" hidden>Retry review</button>
+        <button id="return-to-intake" class="button-secondary" type="button" hidden>Start a new review</button>
+      </div>
       <section id="results" class="output-card" hidden aria-labelledby="result-title">
         <header class="result-header">
           <div>

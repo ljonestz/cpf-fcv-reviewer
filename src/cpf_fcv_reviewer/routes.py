@@ -64,6 +64,11 @@ RETRYABLE_RESEARCH_CODES = {
     "research_malformed",
     "research_insufficient",
 }
+RETRYABLE_REVIEW_CODES = {
+    "review_failed",
+    "model_timeout",
+    "model_capacity",
+}
 LEGACY_REVIEW_RESULT_ERROR = (
     "This review was created by an earlier version. Start a new review."
 )
@@ -343,6 +348,30 @@ def retry_research(assessment_id):
         return jsonify(error="Assessment expired."), 410
     if not reset:
         return jsonify(error="Research retry is unavailable."), 409
+
+    current_app.extensions["assessment_queue"].enqueue(assessment_id)
+
+    return (
+        jsonify(
+            assessment_id=assessment_id,
+            event_url=url_for(".review_events", assessment_id=assessment_id),
+            result_url=url_for(".review_result", assessment_id=assessment_id),
+        ),
+        202,
+    )
+
+
+@bp.post("/api/reviews/<assessment_id>/retry-review")
+def retry_review(assessment_id):
+    try:
+        reset = store().reset_failed_research(
+            assessment_id,
+            RETRYABLE_REVIEW_CODES,
+        )
+    except SessionExpired:
+        return jsonify(error="Assessment expired."), 410
+    if not reset:
+        return jsonify(error="Review retry is unavailable."), 409
 
     current_app.extensions["assessment_queue"].enqueue(assessment_id)
 

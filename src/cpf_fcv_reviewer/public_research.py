@@ -164,6 +164,8 @@ def retain_public_claims(
             rejected[claim.claim_id] = "material relevance is required"
         elif not _is_permitted_public_source(claim):
             rejected[claim.claim_id] = "permitted institutional public source is required"
+        elif _is_landing_or_listing_url(claim.source_url):
+            rejected[claim.claim_id] = "landing, search, or listing page is not permitted"
         else:
             retained.append(claim)
 
@@ -446,9 +448,15 @@ def _is_permitted_public_source(claim: CurrentContextClaim) -> bool:
     allowed_hosts = _publisher_host_allowlist(normalized_publisher)
     if allowed_hosts:
         return _host_matches(source_url, allowed_hosts)
-    # Uncatalogued publishers are attributed to the actual host, not a model-supplied brand.
+    # Uncatalogued publishers are attributed deterministically from the actual host,
+    # never a model-supplied brand.
+    host_names = {
+        name.casefold()
+        for name in (_hostname(source_url), _clean_publisher_name(source_url))
+        if name
+    }
     return bool(
-        claim.publisher.casefold() == _hostname(source_url)
+        claim.publisher.casefold() in host_names
         and claim.source_quality in {"institutional", "reporting", "analysis"}
         and claim.supporting_quote
         and claim.verification in {"verified", "partially_verified"}
@@ -942,6 +950,157 @@ def _parse_source_date(value: object) -> date | None:
         except ValueError:
             continue
     return None
+
+
+_LANDING_PATH_RE = re.compile(
+    r"^/(?:(?:ext/)?(?:en|fr|es|ar|pt|ru|zh)/)?"
+    r"(?:"
+    r"(?:search|updates|news|reports|publications|articles|documents|results|archive|topics?|tags?|categor(?:y|ies))/?$"
+    r"|(?:topics?|tags?|categor(?:y|ies))/[^/]+/?$"
+    r"|(?:country|countries|where-we-work|regions?)/[^/]+(?:/overview)?/?$"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_landing_or_listing_url(url: str | None) -> bool:
+    """Return True for homepages, search results, and country/topic hub listing pages."""
+    if not url:
+        return False
+    parsed = urlparse(url)
+    path = (parsed.path or "").strip()
+    if path in {"", "/"}:
+        return True
+    if _LANDING_PATH_RE.match(path):
+        return True
+    query_lower = (parsed.query or "").lower()
+    if "advanced-search=" in query_lower:
+        return True
+    if any(token in query_lower for token in ("search=", "q=", "query=")):
+        segs = [seg.lower() for seg in path.split("/") if seg]
+        if not segs or segs[-1] in {"search", "updates", "results", "find", "filter"}:
+            return True
+    return False
+
+
+_TITLE_MONTHS: dict[str, int] = {
+    "january": 1, "jan": 1, "janvier": 1, "janv": 1,
+    "february": 2, "feb": 2, "fevrier": 2, "février": 2, "fev": 2, "fév": 2,
+    "march": 3, "mar": 3, "mars": 3,
+    "april": 4, "apr": 4, "avril": 4, "avr": 4,
+    "may": 5, "mai": 5,
+    "june": 6, "jun": 6, "juin": 6,
+    "july": 7, "jul": 7, "juillet": 7, "juil": 7,
+    "august": 8, "aug": 8, "aout": 8, "août": 8,
+    "september": 9, "sep": 9, "sept": 9, "septembre": 9,
+    "october": 10, "oct": 10, "octobre": 10,
+    "november": 11, "nov": 11, "novembre": 11,
+    "december": 12, "dec": 12, "decembre": 12, "décembre": 12, "déc": 12,
+}
+_TITLE_MONTH_PATTERN = "|".join(
+    sorted((re.escape(m) for m in _TITLE_MONTHS), key=len, reverse=True)
+)
+_TITLE_MONTH_YEAR_RE = re.compile(
+    rf"\b(?P<month>{_TITLE_MONTH_PATTERN})\.?\s+(?P<year>20\d{{2}})\b",
+    re.IGNORECASE,
+)
+
+
+def _publication_date_from_title(title: str | None) -> date | None:
+    """Fallback approximate publication date (first of month) when a title names Month Year."""
+    if not title:
+        return None
+    matches = list(_TITLE_MONTH_YEAR_RE.finditer(title))
+    if not matches:
+        return None
+    # If a range like "January to June 2026" or single "February 2026" appears, use the last
+    # explicit Month Year pair as the approximate publication month.
+    last = matches[-1]
+    month = _TITLE_MONTHS.get(last.group("month").casefold())
+    year = int(last.group("year"))
+    if month is None:
+        return None
+    try:
+        return date(year, month, 1)
+    except ValueError:
+        return None
+
+
+_KNOWN_HOST_PUBLISHERS: dict[str, str] = {
+    "cnbcafrica.com": "CNBC Africa",
+    "issafrica.org": "ISS Africa",
+    "afdb.org": "AfDB",
+    "africacenter.org": "Africa Center for Strategic Studies",
+    "reuters.com": "Reuters",
+    "bbc.com": "BBC",
+    "bbc.co.uk": "BBC",
+    "france24.com": "France 24",
+    "rfi.fr": "RFI",
+    "allafrica.com": "allAfrica",
+    "africanews.com": "Africanews",
+    "theguardian.com": "The Guardian",
+    "aljazeera.com": "Al Jazeera",
+    "thenewhumanitarian.org": "The New Humanitarian",
+    "hrw.org": "Human Rights Watch",
+    "amnesty.org": "Amnesty International",
+    "apnews.com": "AP News",
+    "dw.com": "DW",
+    "devex.com": "Devex",
+    "bloomberg.com": "Bloomberg",
+    "ft.com": "Financial Times",
+    "economist.com": "The Economist",
+    "nytimes.com": "The New York Times",
+    "washingtonpost.com": "The Washington Post",
+    "chathamhouse.org": "Chatham House",
+    "brookings.edu": "Brookings",
+    "csis.org": "CSIS",
+    "usip.org": "USIP",
+    "sipri.org": "SIPRI",
+    "odi.org": "ODI",
+    "cgdev.org": "Center for Global Development",
+    "fews.net": "FEWS NET",
+    "ipcinfo.org": "IPC",
+    "internal-displacement.org": "IDMC",
+    "icrc.org": "ICRC",
+    "ifrc.org": "IFRC",
+    "msf.org": "MSF",
+    "rescue.org": "IRC",
+    "imf.org": "IMF",
+    "oecd.org": "OECD",
+    "who.int": "WHO",
+    "wfp.org": "WFP",
+    "fao.org": "FAO",
+    "unicef.org": "UNICEF",
+    "undp.org": "UNDP",
+    "unhcr.org": "UNHCR",
+    "iom.int": "IOM",
+    "unocha.org": "OCHA",
+    "reliefweb.int": "ReliefWeb",
+    "acleddata.com": "ACLED",
+    "acaps.org": "ACAPS",
+    "crisisgroup.org": "International Crisis Group",
+    "worldbank.org": "World Bank",
+}
+
+
+def _clean_publisher_name(url: str, raw_publisher: str | None = None) -> str:
+    """Return a clean human-readable publisher name, never a raw www.* hostname."""
+    if raw_publisher:
+        cleaned = raw_publisher.strip()
+        if cleaned and not re.match(r"^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$", cleaned, re.I):
+            return cleaned
+    institutional = _publisher_for_source_url(url)
+    if institutional:
+        return institutional
+    host = (_hostname(url) or "").lower().lstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    for domain, label in _KNOWN_HOST_PUBLISHERS.items():
+        if host == domain or host.endswith("." + domain):
+            return label
+    if host:
+        return host
+    return raw_publisher.strip() if raw_publisher else ""
 
 
 def _publication_date_from_url(url: str | None) -> date | None:
@@ -1446,8 +1605,7 @@ def _extract_search_artifact(
 
 
 def _publisher_from_source(source: ResearchSource) -> str:
-    return (source.publisher or _publisher_for_source_url(source.url)
-            or _hostname(source.url) or source.title)
+    return _clean_publisher_name(source.url, source.publisher) or source.title
 
 
 def _validate_normalized_claims(

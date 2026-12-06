@@ -250,3 +250,12 @@ def test_task3_result_status_colors_are_supplementary_and_long_content_wraps_on_
     mobile = css.split("@media (max-width: 760px)", 1)[1]
     for fragment in (".result-header", ".result-context", "#actions", ".progress-shell"):
         assert fragment in mobile
+
+
+def test_result_header_wraps_save_session_reminder_onto_full_row():
+    css = CSS.read_text(encoding="utf-8")
+    header_block = css.split(".result-header {", 1)[1].split("}", 1)[0]
+    reminder_block = css.split(".save-session-reminder {", 1)[1].split("}", 1)[0]
+
+    assert "flex-wrap: wrap" in header_block
+    assert "flex: 0 0 100%" in reminder_block

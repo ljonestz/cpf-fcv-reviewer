@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 from collections import deque
 from copy import deepcopy
@@ -49,19 +50,24 @@ class SQLiteSessionStore:
 
     storage_mode = "persistent"
 
-    def __init__(self, path: str | Path, ttl_seconds: int) -> None:
+    def __init__(self, path: str | Path, ttl_seconds: int, *, journal_mode: str | None = None) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive.")
+        raw_mode = (journal_mode or os.environ.get("CPF_SQLITE_JOURNAL_MODE") or "WAL").strip().upper()
+        if raw_mode not in {"WAL", "DELETE", "TRUNCATE", "PERSIST", "MEMORY"}:
+            raise ValueError(f"Unsupported SQLite journal mode: {raw_mode}")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._ttl_seconds = ttl_seconds
+        self._journal_mode = raw_mode
         self._lock = RLock()
         self._next_offsets: dict[str, int] = {}
         self._initialize()
 
     def _connect(self):
         connection = sqlite3.connect(self.path, timeout=30)
-        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=30000")
+        connection.execute(f"PRAGMA journal_mode={self._journal_mode}")
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 

@@ -42,6 +42,7 @@ const assistantSend = document.querySelector("#assistant-send") || document.crea
 const assistantStatus = document.querySelector("#assistant-status") || document.createElement("p");
 const actions = document.querySelector("#actions");
 const returnToIntake = document.querySelector("#return-to-intake");
+const retryReviewButton = document.querySelector("#retry-review") || document.createElement("button");
 const researchRecovery = document.querySelector("#research-recovery") || document.createElement("section");
 const researchRecoveryHeading = document.querySelector("#research-recovery-heading") || document.createElement("h2");
 const researchRecoveryMessage = document.querySelector("#research-recovery-message") || document.createElement("p");
@@ -88,6 +89,11 @@ const retryableResearchCodes = new Set([
   "research_timeout",
   "research_malformed",
   "research_insufficient",
+]);
+const retryableReviewCodes = new Set([
+  "review_failed",
+  "model_timeout",
+  "model_capacity",
 ]);
 
 const stageOrder = ["documents", "research", "note"];
@@ -358,6 +364,7 @@ function showLanding(notice = "") {
   reviewWorkspace.hidden = true;
   assistantCard.hidden = true;
   returnToIntake.hidden = true;
+  retryReviewButton.hidden = true;
   researchRecovery.hidden = true;
   retryResearchButton.hidden = true;
   landingNotice.textContent = notice;
@@ -377,6 +384,7 @@ function showProgress() {
   assistantCard.hidden = true;
   actions.hidden = true;
   returnToIntake.hidden = true;
+  retryReviewButton.hidden = true;
   researchRecovery.hidden = true;
   retryResearchButton.hidden = true;
   progressCountry.textContent = countryInput?.value?.trim()
@@ -396,12 +404,13 @@ function showResults() {
   assistantCard.hidden = false;
   actions.hidden = false;
   returnToIntake.hidden = true;
+  retryReviewButton.hidden = true;
   researchRecovery.hidden = true;
   retryResearchButton.hidden = true;
   assistantSend.disabled = assistantStreaming;
 }
 
-function showRecoverableFailure(message) {
+function showRecoverableFailure(message, options = {}) {
   showProgress();
   stopJourneyClock();
   resetProgress();
@@ -410,6 +419,9 @@ function showRecoverableFailure(message) {
   progressMessage.textContent = message;
   retryResearchButton.hidden = true;
   researchRecovery.hidden = true;
+  const allowRetry = Boolean(options.retryable && assessmentId);
+  retryReviewButton.hidden = !allowRetry;
+  retryReviewButton.disabled = !allowRetry;
   returnToIntake.hidden = false;
 }
 
@@ -2115,7 +2127,9 @@ function watchEvents(eventUrl, resultUrl, operation = operationEpoch) {
         "The available research routes could not establish a sufficient current-country evidence baseline. Retry research using the uploaded package still held in this temporary session.",
       );
     } else {
-      showRecoverableFailure(`Review stopped: ${label}`);
+      showRecoverableFailure(`Review stopped: ${label}`, {
+        retryable: retryableReviewCodes.has(data.error),
+      });
     }
   });
   source.addEventListener("expired", () => {
@@ -2193,6 +2207,41 @@ async function retryResearch() {
 }
 
 retryResearchButton.addEventListener("click", retryResearch);
+
+async function retryReview() {
+  if (!assessmentId || resetPending || retryReviewButton.disabled) return;
+  const operation = ++operationEpoch;
+  retryReviewButton.disabled = true;
+  progressMessage.textContent = "Restarting the review using the uploaded package held in this temporary session.";
+  try {
+    const response = await fetch(appUrl(`/api/reviews/${assessmentId}/retry-review`), {
+      method: "POST",
+    });
+    if (!isCurrentOperation(operation)) return;
+    if (!response.ok) {
+      if (response.status === 410) {
+        showRecoverableFailure("This volatile review session expired. Upload again.");
+      } else {
+        showRecoverableFailure("The review could not restart. Retry review, or start a new review.", {
+          retryable: true,
+        });
+      }
+      return;
+    }
+    const retry = await response.json();
+    if (!isCurrentOperation(operation)) return;
+    showProgress();
+    progressMessage.textContent = "Restarting the review";
+    watchEvents(retry.event_url, retry.result_url, operation);
+  } catch (_error) {
+    if (!isCurrentOperation(operation)) return;
+    showRecoverableFailure("The review could not restart. Retry review, or start a new review.", {
+      retryable: true,
+    });
+  }
+}
+
+retryReviewButton.addEventListener("click", retryReview);
 
 async function updateAssessment(correction) {
   const requestedId = assessmentId;

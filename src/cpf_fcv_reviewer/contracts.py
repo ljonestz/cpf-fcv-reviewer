@@ -704,6 +704,7 @@ class RunMetadata(FrozenModel):
     repair_count: int = Field(default=0, ge=0, le=1)
     diagnostic_provenance: DiagnosticProvenance | None = None
     research_diagnostics: dict[str, Any] | None = None
+    digest_exclusions: tuple[dict[str, str], ...] = ()
 
     @field_validator("document_fingerprints", "prompt_hashes")
     @classmethod

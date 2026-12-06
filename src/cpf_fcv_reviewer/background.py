@@ -45,10 +45,12 @@ class PersistentAssessmentWorker:
         *,
         poll_seconds: float = 1.0,
         concurrency: int = 2,
+        stale_after_seconds: int = 1200,
     ) -> None:
         self._app = app
         self._store = store
         self._poll_seconds = poll_seconds
+        self._stale_after_seconds = max(0, int(stale_after_seconds))
         self._condition = Condition()
         self._stop = Event()
         self._threads = [
@@ -61,7 +63,7 @@ class PersistentAssessmentWorker:
         ]
 
     def start(self) -> None:
-        self._store.requeue_stale(0)
+        self._store.requeue_stale(self._stale_after_seconds)
         for thread in self._threads:
             thread.start()
 

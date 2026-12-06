@@ -1166,10 +1166,11 @@ def _framing_paragraph(result: ReviewResult) -> str | None:
     )
 
 
-def _add_basis_paragraph(document: Document, label: str, text: str) -> None:
+def _add_basis_paragraph(document: Document, label: str, text: str):
     paragraph = document.add_paragraph()
     _styled_run(paragraph, f"{label} ", bold=True, color=BLUE)
     paragraph.add_run(" ".join(text.split()))
+    return paragraph
 
 
 def cited_evidence_ids(result: ReviewResult) -> set[str]:
@@ -1424,7 +1425,8 @@ def _add_basis_and_limitations(
 
     # 6. Model note: the caution panel already covers model limits; disclose fallback only.
     if groups["fallback"]:
-        _add_basis_paragraph(document, "Model note.", FALLBACK_MODEL_LINE)
+        model_para = _add_basis_paragraph(document, "Model note.", FALLBACK_MODEL_LINE)
+        model_para.paragraph_format.keep_with_next = True
 
     document.add_paragraph(CLOSING_BOUNDARY)
 
