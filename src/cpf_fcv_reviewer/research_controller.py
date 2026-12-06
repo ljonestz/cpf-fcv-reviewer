@@ -907,10 +907,9 @@ class ResearchController:
         # research failures are diagnosable from logs instead of only appearing
         # as an opaque terminal "provider_failure".
         logger.warning(
-            "research_provider_exception error_type=%s status_code=%s detail=%s",
+            "research_provider_exception error_type=%s status_code=%s",
             type(exc).__name__,
             getattr(exc, "status_code", None),
-            str(exc)[:400],
         )
         if getattr(exc, "status_code", None) in {401, 403}:
             return ResearchConfigurationError("Public research configuration failed.")

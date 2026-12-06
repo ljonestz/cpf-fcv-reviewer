@@ -173,6 +173,10 @@ class EvidenceItem(FrozenModel):
     def requires_evidence_source(self) -> EvidenceItem:
         if self.evidence_type == "document_fact" and self.locator is None:
             raise ValueError("Document facts require a document locator.")
+        if self.source_url is not None and self.source_url.strip():
+            lowered = self.source_url.strip().lower()
+            if not lowered.startswith(("http://", "https://")):
+                raise ValueError("Source URL must use http or https.")
         if self.evidence_type == "current_context" and (
             self.source_url is None or not self.source_url.strip()
         ):

@@ -573,6 +573,13 @@ def _append_inline_prose(paragraph, text: str) -> None:
             paragraph.add_run(part)
 
 
+_XML_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _xml_safe(value: str) -> str:
+    return _XML_ILLEGAL_CHARS_RE.sub("", value)
+
+
 def _add_readable_paragraph(
     document: Document,
     text: str,
@@ -581,7 +588,7 @@ def _add_readable_paragraph(
     num_id: int | None = None,
     lead_bold: bool = False,
 ) -> tuple:
-    chunks = _readable_chunks(text) or ("",)
+    chunks = _readable_chunks(_xml_safe(text)) or ("",)
     paragraphs = []
     for chunk in chunks:
         paragraph = (
@@ -602,11 +609,11 @@ def _add_readable_paragraph(
 
 
 def _add_labelled_paragraph(document: Document, label: str, value: str) -> None:
-    chunks = _readable_chunks(value) or ("",)
+    chunks = _readable_chunks(_xml_safe(value)) or ("",)
     for index, chunk in enumerate(chunks):
         paragraph = document.add_paragraph()
         if index == 0:
-            paragraph.add_run(f"{label}: ").bold = True
+            paragraph.add_run(f"{_xml_safe(label)}: ").bold = True
         _append_inline_prose(paragraph, chunk)
 
 
@@ -617,7 +624,7 @@ def _add_readable_list_paragraph(
     style_name: str,
     num_id: int,
 ) -> None:
-    for chunk in _readable_chunks(text) or ("",):
+    for chunk in _readable_chunks(_xml_safe(text)) or ("",):
         paragraph = document.add_paragraph(style=style_name)
         _apply_num_id(paragraph, num_id)
         _append_inline_prose(paragraph, chunk)
@@ -1634,7 +1641,8 @@ def build_docx(
                 "Compare them with the updated findings before use."
             )
         if review_comments.strip():
-            for block in review_comments.split("\n\n"):
+            normalized_comments = _xml_safe(review_comments).replace("\r\n", "\n")
+            for block in normalized_comments.split("\n\n"):
                 if block.strip() in review_comment_headings:
                     document.add_heading(block.strip(), level=2)
                 else:
@@ -1672,7 +1680,7 @@ def build_email_docx(
             "These wording edits were made for an earlier assessment. "
             "Compare them with the updated findings before use."
         )
-    for block in text.split("\n\n"):
+    for block in _xml_safe(text).replace("\r\n", "\n").split("\n\n"):
         document.add_paragraph(block)
     _apply_report_layout(document, created_at=created_at)
     output = BytesIO()

@@ -52,7 +52,22 @@ All four runs recorded `digest_exclusions: []`, `untrusted_host_publisher: 0`, a
 - **Unmapped foreign-press host:** Ethiopia cited one article from `internazionale.it` (also flagged outside the standard trusted list).
 - **Word visual checks:** Inspected Page 1 and the Annex A page for all four Word `.docx` exports (`benin_early_drafting`, `guinea_finalization`, `ethiopia_response_to_comments`, `niger_early_drafting`); navy banner, running stage header, amber caution panel, cyan numbered headings, footer, and Annex A layout all rendered cleanly.
 
-## 4. Artifacts (gitignored)
+## 4. Wave 2 red-team hardening and live verification (`469d95c`, runs 15-16)
 
-- `output/20261206_hardening-tests/`: `20261206_01_intake.png`, `20261206_verification-summary.json`, plus per-case folders (`niger_early_drafting/`, `benin_early_drafting/`, `guinea_finalization/`, `ethiopia_response_to_comments/`) containing browser PNGs, saved sessions, Word `.docx`/`.pdf` files, and Word Page 1 / Annex A PNGs.
+Following an independent red-team and ITS-readiness audit of `src/cpf_fcv_reviewer/`, a second hardening batch (`469d95c`) was implemented, tested (`34 passed` in `tests/test_pilot_hardening_20261206.py`), and deployed to Posit Connect (per-pod volatile storage):
+
+- **Security & privacy:** Removed `str(exc)[:400]` from `research_controller.py` and `logger.exception` from `routes.py` (`follow_on_assistant_failed`, `docx_export_failed`) so raw model/document text cannot leak into logs; added `@app.after_request` security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api/*`); guarded `a.href` in `static/app.js` and `EvidenceItem.source_url` in `contracts.py` against non-`http(s)` schemes; added `"X-Accel-Buffering": "no"` on SSE responses.
+- **Export & input resilience:** Stripped illegal XML control characters (`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]`) in `extraction.py` and `export_docx.py` (preventing `lxml` HTTP 500 crashes on PDFs containing form-feeds or NULL bytes) and normalized `\r\n` before paragraph splitting; validated empty `cpf.filename` and unknown `review_stage` synchronously (`400`) in `create_review`.
+- **ITS store protocol & volatile concurrency:** Replaced the hardcoded `isinstance(session_store, SQLiteSessionStore)` check in `app.py` with a protocol check (`storage_mode == "persistent"` and callable `claim_next`) so an ITS PostgreSQL store automatically uses `PersistentAssessmentWorker`; bounded `InProcessAssessmentQueue` with `ThreadPoolExecutor(max_workers=2)`.
+- **Research & SSE resilience:** Generalized `_publication_date_from_url()` beyond Reuters to cover `YYYY/MM/DD`, `YYYYMMDD-`, and `YYYY-MM-DD` article URLs (removing an unguarded `date(...)` call); blocked generic shared CDN/blob hosts (`*.azureedge.net`, `*.cloudfront.net`, etc.); guarded `_publication_date_from_title()` against future years; skipped blank `data:` and `data: [DONE]` SSE frames in `_iter_converse_stream_events`; added JSON-object salvage + 1 retry on `_Observations` normalization; wrapped SSE `JSON.parse` in `try/catch`, and handled `retry-review` HTTP 409 by restoring state.
+
+### Live verification on `469d95c`
+
+- **Live headers & validation:** Confirmed `/health` (`release: 469d95c`, `storage: volatile`, `status: ok`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on `200 OK` `/api/reviews/<id>/result`, and synchronous `HTTP 400` on invalid `review_stage` and missing primary file.
+- **Run 15 - Niger (`early_drafting`):** Completed cleanly (`54,767` B Word export) and upgraded from `0` accepted sources / `malformed_response` / `research_document_led` on `24ad0e3` to **7 accepted sources** (`reason: sufficient`, 3 dated including `2026-06-18` recovered from the `internazionale.it` URL, 0 CDN hosts).
+- **Run 16 - Guinea (`finalization`) + Follow-on Assistant:** Completed in `309.7s` (`54,153` B Word export, `result_cc: no-store`) and upgraded from `research_reduced` (`missing_publication_date: 6`) on `24ad0e3` to **`research_primary`** (`missing_publication_date: 3`, 5 dated excerpts including `2026-06-05` recovered from the `rfi.fr` URL, 0 CDN hosts). Follow-on Assistant streaming completed cleanly (`2` messages rendered).
+
+## 5. Artifacts (gitignored)
+
+- `output/20261206_hardening-tests/`: `20261206_01_intake.png`, `20261206_verification-summary.json`, per-case folders (`niger_early_drafting/`, `benin_early_drafting/`, `guinea_finalization/`, `ethiopia_response_to_comments/`), and `wave2_469d95c/` containing Wave 2 Niger and Guinea sessions, Word `.docx` files, and summaries.
 - Live assessment IDs and internal Posit bundle details are logged privately outside the repository.

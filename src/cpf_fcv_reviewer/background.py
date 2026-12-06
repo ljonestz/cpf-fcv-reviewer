@@ -1,30 +1,31 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from threading import Condition, Event, Thread
 
 logger = logging.getLogger(__name__)
 
 
 class InProcessAssessmentQueue:
-    """Development queue preserving deterministic in-process behaviour."""
+    """Bounded in-process queue for local dev and per-pod volatile deployments."""
 
     mode = "in_process"
 
-    def __init__(self, app, enabled: bool) -> None:
+    def __init__(self, app, enabled: bool, *, max_workers: int = 2) -> None:
         self._app = app
         self._enabled = enabled
+        self._executor = ThreadPoolExecutor(
+            max_workers=max(1, int(max_workers)),
+            thread_name_prefix="cpf-fcv-inprocess",
+        )
 
     def enqueue(self, assessment_id: str) -> None:
         if not self._enabled:
             return
         from .routes import run_assessment
 
-        Thread(
-            target=run_assessment,
-            args=(self._app, assessment_id),
-            daemon=True,
-        ).start()
+        self._executor.submit(run_assessment, self._app, assessment_id)
 
 
 class PersistentAssessmentWorker:

@@ -58,7 +58,8 @@ def create_app(
     if "assessment_queue" not in app.extensions:
         session_store = app.extensions["session_store"]
         if (
-            isinstance(session_store, SQLiteSessionStore)
+            getattr(session_store, "storage_mode", None) == "persistent"
+            and callable(getattr(session_store, "claim_next", None))
             and app.config["START_BACKGROUND_RUNS"]
         ):
             worker = PersistentAssessmentWorker(
@@ -75,6 +76,19 @@ def create_app(
                 enabled=app.config["START_BACKGROUND_RUNS"],
             )
     app.register_blueprint(review_blueprint)
+
+    @app.after_request
+    def _set_security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.path.startswith("/api/"):
+            existing_cc = response.headers.get("Cache-Control", "")
+            if not existing_cc:
+                response.headers["Cache-Control"] = "no-store"
+            elif "no-store" not in existing_cc.lower():
+                response.headers["Cache-Control"] = f"no-store, {existing_cc}"
+        return response
 
     @app.get("/")
     def index():

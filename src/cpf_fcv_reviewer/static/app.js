@@ -1571,9 +1571,9 @@ function renderBasisAndLimitations(result, number = "") {
       const pub = item.source_publisher || "Public source";
       const title = item.source_title || item.source_url || "External article";
       li.append(text("strong", `${pub}: `));
-      if (item.source_url) {
+      if (item.source_url && /^https?:\/\//i.test(item.source_url.trim())) {
         const a = document.createElement("a");
-        a.href = item.source_url;
+        a.href = item.source_url.trim();
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.textContent = title;
@@ -1968,6 +1968,7 @@ async function sendAssistantMessage(event) {
           await updateAssessment(message);
         }
       } else {
+        assistantMessage.hidden = false;
         assistantMessage.replaceChildren(text("span", "CPF Screener", "assistant-role"), renderNarrative(responseText));
       }
     }
@@ -2065,13 +2066,26 @@ function watchEvents(eventUrl, resultUrl, operation = operationEpoch) {
     if (!isCurrentOperation(operation) || !isActiveSource(source)) return;
     sourceErrors = 0;
   });
+  const parseEventJson = (raw) => {
+    try {
+      return JSON.parse(raw);
+    } catch (_err) {
+      return null;
+    }
+  };
   source.addEventListener("queue_position", (event) => {
     if (!isCurrentOperation(operation) || !isActiveSource(source)) return;
-    showQueuePosition(JSON.parse(event.data).position);
+    const data = parseEventJson(event.data);
+    if (data && typeof data.position === "number") showQueuePosition(data.position);
   });
   source.addEventListener("step_start", (event) => {
     if (!isCurrentOperation(operation) || !isActiveSource(source)) return;
-    const step = JSON.parse(event.data).step;
+    let step;
+    try {
+      step = JSON.parse(event.data).step;
+    } catch (_err) {
+      return;
+    }
     showQueuePosition(0);
     if (typeof step === "string" && sseStageMap[step]) updateProgress(step);
   });
@@ -2083,7 +2097,7 @@ function watchEvents(eventUrl, resultUrl, operation = operationEpoch) {
   }
   source.addEventListener("package_plan", (event) => {
     if (!isCurrentOperation(operation) || !isActiveSource(source)) return;
-    const plan = JSON.parse(event.data);
+    const plan = parseEventJson(event.data) || {};
     updateProgress("package_plan");
     const summarised = (plan.package_summarised || 0) + (plan.context_summarised || 0);
     if (summarised > 0) {
@@ -2092,7 +2106,7 @@ function watchEvents(eventUrl, resultUrl, operation = operationEpoch) {
   });
   source.addEventListener("document_digest_progress", (event) => {
     if (!isCurrentOperation(operation) || !isActiveSource(source)) return;
-    const data = JSON.parse(event.data);
+    const data = parseEventJson(event.data) || {};
     updateProgress("document_digest_progress");
     progressMessage.textContent = `Summarised ${data.completed} of ${data.total} large supporting documents`;
   });
@@ -2120,7 +2134,7 @@ function watchEvents(eventUrl, resultUrl, operation = operationEpoch) {
   });
   source.addEventListener("run_failed", (event) => {
     if (!isCurrentOperation(operation) || !closeActiveSource(source)) return;
-    const data = JSON.parse(event.data);
+    const data = parseEventJson(event.data) || {};
     const label = failureLabels[data.error] || failureLabels.review_failed;
     if (retryableResearchCodes.has(data.error)) {
       showResearchFailure(
@@ -2221,6 +2235,8 @@ async function retryReview() {
     if (!response.ok) {
       if (response.status === 410) {
         showRecoverableFailure("This volatile review session expired. Upload again.");
+      } else if (response.status === 409) {
+        await restoreSavedReview();
       } else {
         showRecoverableFailure("The review could not restart. Retry review, or start a new review.", {
           retryable: true,

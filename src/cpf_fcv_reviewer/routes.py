@@ -50,6 +50,7 @@ from .export_docx import (
 from .extraction import extract_document, require_readable_primary
 from .orchestrator import safe_failure_code, safe_failure_data
 from .prior_comments import PriorCommentReport
+from .review_profiles import STAGE_PROFILES
 from .session_store import SessionExpired
 from .validators import validate_reproducibility_metadata
 
@@ -318,8 +319,10 @@ def assistant_response(assessment_id):
                 "event: error\ndata: "
                 f"{json.dumps(expired_payload)}\n\n"
             )
-        except Exception:
-            current_app.logger.exception("follow_on_assistant_failed")
+        except Exception as exc:
+            current_app.logger.error(
+                "follow_on_assistant_failed error_type=%s", type(exc).__name__
+            )
             yield (
                 "event: error\ndata: "
                 f"{json.dumps({'error': ASSISTANT_RETRY_MESSAGE, 'retryable': True})}\n\n"
@@ -418,8 +421,11 @@ def detect_country_from_upload():
 @bp.post("/api/reviews")
 def create_review():
     cpf = request.files.get("cpf")
-    if cpf is None:
+    if cpf is None or not (cpf.filename or "").strip():
         return jsonify(error="A primary CPF/CEN is required."), 400
+    review_stage = request.form.get("review_stage", "").strip()
+    if review_stage and review_stage not in STAGE_PROFILES:
+        return jsonify(error="Unsupported review stage."), 400
     country = request.form.get("country", "").strip()
     framing_override = request.form.get("framing_override", "").strip()
     if framing_override:
@@ -458,7 +464,7 @@ def create_review():
 
     payload = {
         "country": country,
-        "review_stage": request.form.get("review_stage", "").strip(),
+        "review_stage": review_stage,
         "detail_level": detail_level.value,
         "cpf": {"name": cpf.filename, "bytes": cpf.read()},
         "package_documents": uploaded_files("package_documents"),
@@ -497,7 +503,7 @@ def review_events(assessment_id):
 
     def generate():
         cursor = initial_cursor
-        last_position = 0
+        last_position: int | None = None
         while True:
             try:
                 position = _queue_position(assessment_id)
@@ -505,7 +511,11 @@ def review_events(assessment_id):
             except SessionExpired:
                 yield "event: expired\ndata: {}\n\n"
                 return
-            if position != last_position:
+            if last_position is None:
+                last_position = position
+                if position > 0:
+                    yield f"event: queue_position\ndata: {json.dumps({'position': position})}\n\n"
+            elif position != last_position:
                 last_position = position
                 yield f"event: queue_position\ndata: {json.dumps({'position': position})}\n\n"
             if events:
@@ -526,7 +536,7 @@ def review_events(assessment_id):
     return Response(
         stream_with_context(generate()),
         mimetype="text/event-stream",
-        headers={"Cache-Control": "no-cache"},
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
@@ -665,8 +675,12 @@ def export_review(assessment_id):
             )
     except EvidenceCompletenessError:
         return jsonify(error="Traceable evidence is invalid."), 409
-    except Exception:
-        current_app.logger.exception("docx_export_failed assessment_id=%s", assessment_id)
+    except Exception as exc:
+        current_app.logger.error(
+            "docx_export_failed assessment_id=%s error_type=%s",
+            assessment_id,
+            type(exc).__name__,
+        )
         return jsonify(error="DOCX export failed."), 500
     return send_file(
         BytesIO(data),

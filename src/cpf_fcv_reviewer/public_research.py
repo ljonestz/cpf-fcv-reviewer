@@ -1103,19 +1103,38 @@ def _clean_publisher_name(url: str, raw_publisher: str | None = None) -> str:
     return raw_publisher.strip() if raw_publisher else ""
 
 
+_GENERIC_CDN_HOST_SUFFIXES: tuple[str, ...] = (
+    ".azureedge.net",
+    ".cloudfront.net",
+    ".s3.amazonaws.com",
+    ".blob.core.windows.net",
+    ".storage.googleapis.com",
+)
+
+
+def _is_generic_cdn_host(url: str) -> bool:
+    host = (_hostname(url) or "").lower().rstrip(".")
+    return any(host.endswith(suffix) for suffix in _GENERIC_CDN_HOST_SUFFIXES)
+
+
 def _publication_date_from_url(url: str | None) -> date | None:
-    if url is None or not _host_matches(url, ("reuters.com",)):
+    if not url:
         return None
     path = urlparse(url).path
-    match = re.search(r"/(20\d{2})/([01]\d)/([0-3]\d)(?:/|$)", path)
-    if match is None:
-        match = re.search(r"-(20\d{2})-([01]\d)-([0-3]\d)(?:/|$)", path)
-    if match is None:
-        return None
-    try:
-        return date(*(int(value) for value in match.groups()))
-    except ValueError:
-        return None
+    patterns = (
+        r"/(20\d{2})/([01]\d)/([0-3]\d)(?:/|$|-)",
+        r"/(20\d{2})([01]\d)([0-3]\d)-",
+        r"-(20\d{2})-([01]\d)-([0-3]\d)(?:/|$|-)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, path)
+        if match is None:
+            continue
+        try:
+            return date(*(int(value) for value in match.groups()))
+        except ValueError:
+            continue
+    return None
 
 
 def _publication_date_from_excerpt(excerpt: str | None) -> date | None:

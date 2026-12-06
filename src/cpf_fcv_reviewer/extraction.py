@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+import re
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -106,6 +107,13 @@ def _distributed_page_indices(
     return prefix_indices + interior_indices + (last_index,)
 
 
+_XML_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _strip_xml_control_chars(text: str) -> str:
+    return _XML_ILLEGAL_CHARS_RE.sub("", text)
+
+
 def extract_pdf_bytes(
     data: bytes,
     name: str,
@@ -147,7 +155,7 @@ def extract_pdf_bytes(
                 if uncompressed_bytes > max_uncompressed_bytes:
                     raise ExtractionLimitExceeded("PDF stream budget exceeded.")
 
-        clean = (page.extract_text() or "").strip()
+        clean = _strip_xml_control_chars(page.extract_text() or "").strip()
         if not clean:
             warnings.append(f"page {page_number} extracted no text")
             continue

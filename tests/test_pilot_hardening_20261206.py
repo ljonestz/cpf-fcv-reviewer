@@ -16,17 +16,18 @@ from cpf_fcv_reviewer.document_digest import digest_document
 from cpf_fcv_reviewer.extraction import ExtractedDocument, ExtractedSegment
 from cpf_fcv_reviewer.mai_posit import (
     MaiPositModelGateway,
-    MaiPositUnavailable,
     _fetch_url_allowed,
+    _iter_converse_stream_events,
 )
 from cpf_fcv_reviewer.persistent_store import SQLiteSessionStore
 from cpf_fcv_reviewer.public_research import (
     CurrentContextClaim,
+    ResearchSource,
     _clean_publisher_name,
     _is_landing_or_listing_url,
     _publication_date_from_title,
+    _publication_date_from_url,
     _source_supports_country,
-    ResearchSource,
     retain_public_claims,
 )
 
@@ -211,8 +212,132 @@ def test_retry_review_route_requeues_failed_review_preserving_uploads():
 
 
 def test_intake_keeps_confidential_and_shows_english_only_note():
-    app = create_app({"TESTING": True, "MODEL_PROVIDER": "mai_posit", "ENABLE_BACKGROUND_WORKER": False})
-    html = app.test_client().get("/").get_data(as_text=True)
+    app = create_app(
+        {"TESTING": True, "MODEL_PROVIDER": "mai_posit", "ENABLE_BACKGROUND_WORKER": False}
+    )
+    resp = app.test_client().get("/")
+    html = resp.get_data(as_text=True)
     assert "You may upload documents up to Confidential." in html
     assert "French-language packages are not yet supported" in html
     assert 'id="retry-review"' in html
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "DENY"
+    assert resp.headers.get("Referrer-Policy") == "no-referrer"
+
+
+def test_api_responses_carry_no_store_and_sse_disables_buffering():
+    app = create_smoke_app()
+    app.config["TESTING"] = True
+    client = app.test_client()
+    resp = client.get("/api/reviews/nonexistent/result")
+    assert "no-store" in (resp.headers.get("Cache-Control") or "")
+    sse = client.get("/api/reviews/nonexistent/events")
+    assert sse.headers.get("X-Accel-Buffering") == "no"
+    assert "no-store" in (sse.headers.get("Cache-Control") or "")
+
+
+def test_evidence_item_rejects_javascript_source_url():
+    from cpf_fcv_reviewer.contracts import EvidenceItem
+
+    with pytest.raises(ValueError, match="http or https"):
+        EvidenceItem(
+            evidence_id="EV-CUR-01",
+            evidence_type="current_context",
+            text="Sample excerpt text.",
+            confidence="medium",
+            source_url="javascript:alert(1)",
+        )
+
+
+def test_create_review_validates_filename_and_stage_synchronously():
+    from io import BytesIO
+
+    app = create_smoke_app()
+    app.config["TESTING"] = True
+    client = app.test_client()
+    r1 = client.post(
+        "/api/reviews",
+        data={"country": "Benin", "cpf": (BytesIO(b"abc"), "")},
+        content_type="multipart/form-data",
+    )
+    assert r1.status_code == 400
+    r2 = client.post(
+        "/api/reviews",
+        data={
+            "country": "Benin",
+            "review_stage": "not_a_real_stage",
+            "cpf": (BytesIO(b"abc"), "benin.docx"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert r2.status_code == 400
+
+
+def test_persistent_worker_accepts_non_sqlite_persistent_store():
+    from cpf_fcv_reviewer.background import PersistentAssessmentWorker
+
+    class FakePostgresStore:
+        storage_mode = "persistent"
+
+        def requeue_stale(self, stale_after_seconds: int = 0) -> int:
+            return 0
+
+        def claim_next(self):
+            return None
+
+    app = create_app(
+        {"TESTING": True, "START_BACKGROUND_RUNS": True, "APP_ENV": "development"},
+        services={"session_store": FakePostgresStore()},
+        use_environment=False,
+    )
+    worker = app.extensions["assessment_queue"]
+    try:
+        assert isinstance(worker, PersistentAssessmentWorker)
+    finally:
+        worker.stop()
+
+
+def test_export_docx_strips_xml_control_chars_and_normalizes_crlf():
+    from datetime import UTC, datetime
+
+    from cpf_fcv_reviewer.export_docx import build_email_docx
+
+    data = build_email_docx(
+        "Para one\x0c with form feed\x00.\r\n\r\nPara two\x0b clean.",
+        created_at=datetime(2026, 12, 6, tzinfo=UTC),
+    )
+    assert data[:2] == b"PK"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://www.rfi.fr/fr/afrique/20260605-guinee-elections", date(2026, 6, 5)),
+        ("https://www.internazionale.it/ultime-notizie/2026/06/01/ethiopia", date(2026, 6, 1)),
+        ("https://www.worldbank.org/en/news/feature/2026/11/19/guinea", date(2026, 11, 19)),
+        ("https://www.reuters.com/world/africa/story-2026-04-12/", date(2026, 4, 12)),
+        ("https://www.worldbank.org/en/news/2026/13/45/invalid-date", None),
+    ],
+)
+def test_publication_date_from_url_handles_broad_article_patterns(url, expected):
+    assert _publication_date_from_url(url) == expected
+
+
+def test_fetch_url_allowed_blocks_generic_cdn_hosts():
+    assert not _fetch_url_allowed("https://1-88259.azureedge.net/news/2026/4/13/benin")
+    assert not _fetch_url_allowed("https://d12345.cloudfront.net/report/benin")
+
+
+def test_iter_converse_stream_events_skips_blank_and_done_lines():
+    import httpx
+
+    resp = httpx.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        content=(
+            b'data: \n\ndata: {"messageStop": {"stopReason": "end_turn"}}\n\n'
+            b"data: [DONE]\n\n"
+        ),
+    )
+    events = list(_iter_converse_stream_events(resp))
+    assert events == [("messageStop", {"stopReason": "end_turn"})]
