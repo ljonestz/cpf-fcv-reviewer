@@ -80,19 +80,41 @@
           <label class="upload-zone upload-zone-primary zone-wrap zone-p" id="primary-upload" for="cpf">
             <span class="upload-badge">Required</span>
             <span class="upload-zone-title">Draft CPF / CEN <span aria-hidden="true">*</span></span>
-            <span class="upload-zone-description">The main draft to review (PDF, Word, or text). Anchors country detection and core analysis. Max 1 document.</span>
+            <span class="upload-zone-description">The draft CPF or CEN you want reviewed.</span>
+            <span class="upload-zone-limit">Max 1 document &middot; PDF, Word or text</span>
             <input id="cpf" name="cpf" type="file" accept=".pdf,.docx,.txt,.md" required>
           </label>
           <label class="upload-zone zone-wrap" for="package-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
             <span class="upload-zone-title">Accompanying CPF package documents</span>
-            <span class="upload-zone-description">CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, or FCVE notes. Max 10 documents.</span>
+            <span class="upload-zone-description">Documents that travel with the draft, such as results frameworks and portfolio reviews.</span>
+            <span class="upload-zone-limit">Max 10 documents</span>
+            <details class="upload-examples">
+              <summary>Examples</summary>
+              <ul>
+                <li>Completion and Learning Review (CLR)</li>
+                <li>Performance and Learning Review (PLR)</li>
+                <li>Portfolio Briefing, exported as Word or PDF</li>
+                <li>Results framework or risk annex</li>
+                <li>FCV Envelope (FCVE) notes</li>
+              </ul>
+            </details>
             <input id="package-documents" name="package_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
           <label class="upload-zone zone-wrap" for="context-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
             <span class="upload-zone-title">Wider contextual information</span>
-            <span class="upload-zone-description">Upload any other relevant country-related information, including the latest RRA, FCV diagnostics, earlier review comments, and other country analyses. Regardless of uploads, the tool will also run a review of trusted online public sources. Max 10 documents.</span>
+            <span class="upload-zone-description">Background on the country's fragility and earlier feedback. The tool also searches trusted public sources.</span>
+            <span class="upload-zone-limit">Max 10 documents</span>
+            <details class="upload-examples">
+              <summary>Examples</summary>
+              <ul>
+                <li>The latest Risk and Resilience Assessment (RRA)</li>
+                <li>Other fragility, conflict and violence (FCV) diagnostics</li>
+                <li>Earlier review comments or decision notes</li>
+                <li>Other country analyses</li>
+              </ul>
+            </details>
             <input id="context-documents" name="context_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
         </div>

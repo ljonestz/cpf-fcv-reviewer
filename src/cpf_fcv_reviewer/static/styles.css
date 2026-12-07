@@ -228,13 +228,18 @@ h1, h2, h3 { color: var(--navy); letter-spacing: -0.015em; }
 .upload-zone-title { display: block; color: var(--navy); font-size: 14px; font-weight: 700; line-height: 1.35; }
 .upload-zone-description {
   display: block;
-  flex: 1;
   margin-top: 6px;
   color: #475569;
   font-size: 12px;
   font-weight: 400;
   line-height: 1.55;
 }
+.upload-zone-limit { display: block; margin-top: 6px; color: #64748b; font-size: 12px; font-weight: 400; }
+.upload-examples { margin-top: 6px; font-size: 12px; font-weight: 400; color: #334155; }
+/* The last text item grows so the file inputs line up at the bottom of each box. */
+.upload-zone > :nth-last-child(2) { flex: 1 1 auto; }
+.upload-examples summary { cursor: pointer; color: #0a6c96; font-weight: 600; width: fit-content; }
+.upload-examples ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.5; }
 .upload-zone input[type="file"] {
   margin-top: 12px;
   padding: 8px;
@@ -245,6 +250,7 @@ h1, h2, h3 { color: var(--navy); letter-spacing: -0.015em; }
   width: 100%;
 }
 .upload-summary { padding: 10px 24px 0; font-size: 12.5px; }
+#upload-size-note { padding: 10px 24px 0; font-size: 12.5px; }
 .country-detection { padding: 8px 24px 0; min-height: 20px; color: var(--muted); font-size: 13px; }
 .country-detection.is-error { color: #9b1c1c; }
 .country-confirmation { margin-top: 8px; padding: 12px; border: 1px solid #e7c66a; border-radius: 6px; background: #fff9e8; }

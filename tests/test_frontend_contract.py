@@ -319,6 +319,9 @@ def test_return_to_intake_respects_the_hidden_attribute_and_landing_has_notice()
 def test_task9_intake_uses_approved_labels_and_preserves_backend_field_names():
     html = HTML.read_text(encoding="utf-8")
 
+    assert html.count('<details class="upload-examples">') == 2
+    assert "Completion and Learning Review (CLR)" in html
+    assert "Risk and Resilience Assessment (RRA)" in html
     for label in (
         "Draft CPF / CEN",
         "Accompanying CPF package documents",
