@@ -25,7 +25,14 @@ class InProcessAssessmentQueue:
             return
         from .routes import run_assessment
 
-        self._executor.submit(run_assessment, self._app, assessment_id)
+        future = self._executor.submit(run_assessment, self._app, assessment_id)
+        future.add_done_callback(_log_unhandled_failure)
+
+
+def _log_unhandled_failure(future) -> None:
+    error = future.exception()
+    if error is not None:
+        logger.error("assessment_inprocess_unhandled error_type=%s", type(error).__name__)
 
 
 class PersistentAssessmentWorker:

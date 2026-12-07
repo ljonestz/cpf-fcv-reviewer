@@ -1,5 +1,27 @@
 # Project status
 
+## 2026-12-07 Independent review and hardening (`5434a7c`)
+
+The live Posit release is `5434a7c` (`/health` ok, `storage: volatile`, `queue: in_process`).
+An independent check of the 2026-12-06 handover found that the live build differed from the
+one recorded, that `response_to_comments` had not been tested with real earlier comments, and
+that volatile storage loses reviews on pod idle-out or cross-pod routing. Fixes deployed:
+browser-side restore of a lost review (download, assistant and refresh), one capped retry
+including schema failures, retry of streams cut mid-frame, a running heartbeat, `title_month`
+date basis, Word lead-sentence and XML-safety fixes, French neighbour-country names, WBG "DN"
+file names as earlier comments, hidden placeholder comment references, honest retention
+wording and assistant paragraph reflow. Posit idle timeout raised to 3600 s.
+
+Tests: full suite 2,008 passed, 1 skipped; targeted suites pass after the final two commits.
+Paid runs 17 and 18 (Benin `response_to_comments` with a real decision note; Somalia
+`decision_review`) completed with Word export, assistant and refresh restoration. Record:
+`docs/validation/2026-12-07-independent-review-and-hardening.md`.
+
+Next actions (owner or ITS): managed database for review state; Posit admin to allow
+`min_processes` of at least 1; production mAI quota; InfoSec sign-off for Confidential
+documents, SSO ownership, CSRF and egress controls; feedback and monitoring; French input
+test; `RELIEFWEB_APP_NAME`.
+
 ## 2026-12-06 Pilot hardening, red-team audit fixes, and all-stage live validation (`469d95c`)
 
 The live Posit Connect reference site is now `469d95c` (`/health` ok, `storage: volatile`, `queue: in_process`), with all six review stages verified end-to-end in the live browser (16 cumulative paid pilot runs; see `docs/validation/2026-12-06-hardening-and-all-stages-validation.md` and `docs/superpowers/plans/2026-12-06-cpf-production-readiness.md`):

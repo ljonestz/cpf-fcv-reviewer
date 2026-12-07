@@ -67,9 +67,11 @@ RETRYABLE_RESEARCH_CODES = {
 }
 RETRYABLE_REVIEW_CODES = {
     "review_failed",
+    "review_schema_invalid",
     "model_timeout",
     "model_capacity",
 }
+MAX_REVIEW_RETRIES = 1
 LEGACY_REVIEW_RESULT_ERROR = (
     "This review was created by an earlier version. Start a new review."
 )
@@ -366,11 +368,18 @@ def retry_research(assessment_id):
 
 @bp.post("/api/reviews/<assessment_id>/retry-review")
 def retry_review(assessment_id):
+    # Each retry is a full paid run; allow one per assessment so a failure that
+    # recurs cannot be re-run indefinitely from the browser.
     try:
+        retries = int(store().get(assessment_id).payload.get("review_retry_count") or 0)
+        if retries >= MAX_REVIEW_RETRIES:
+            return jsonify(error="retry_limit"), 409
         reset = store().reset_failed_research(
             assessment_id,
             RETRYABLE_REVIEW_CODES,
         )
+        if reset:
+            store().update(assessment_id, review_retry_count=retries + 1)
     except SessionExpired:
         return jsonify(error="Assessment expired."), 410
     if not reset:

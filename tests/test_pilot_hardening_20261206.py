@@ -221,7 +221,7 @@ def test_intake_keeps_confidential_and_shows_english_only_note():
     assert "French-language packages are not yet supported" in html
     assert 'id="retry-review"' in html
     assert resp.headers.get("X-Content-Type-Options") == "nosniff"
-    assert resp.headers.get("X-Frame-Options") == "DENY"
+    assert resp.headers.get("X-Frame-Options") == "SAMEORIGIN"
     assert resp.headers.get("Referrer-Policy") == "no-referrer"
 
 

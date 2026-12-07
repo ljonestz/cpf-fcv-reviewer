@@ -163,6 +163,7 @@ class EvidenceItem(FrozenModel):
         "canonical_url",
         "source_excerpt",
         "article_metadata",
+        "title_month",
         "conflicting",
     ] | None = None
     source_url: str | None = None

@@ -41,6 +41,7 @@ PUBLICATION_DATE_BASIS = Literal[
     "canonical_url",
     "source_excerpt",
     "article_metadata",
+    "title_month",
     "conflicting",
 ]
 MAX_RETAINED_SOURCES = 8

@@ -23,7 +23,9 @@ from .validators import assert_no_unsupported_policy_claims
 _PRIOR_NAME = re.compile(
     r"(?:previous|earlier|prior)[ _-]+(?:fcv[ _-]+)?comments|"
     r"fcv[ _-]+(?:team[ _-]+)?comments|comments[ _-]+matrix|"
-    r"(?:roc|oc|concept)[ _-]+(?:review[ _-]+)?(?:minutes|decision)|decision[ _-]+note",
+    r"(?:roc|oc|concept)[ _-]+(?:review[ _-]+)?(?:minutes|decision)|decision[ _-]+note|"
+    # WBG shorthand such as "CPF CN Review_DN" (concept-note review decision note).
+    r"\b(?:p?cn|concept|roc|oc)[ _-]+(?:review[ _-]+)?dn(?![a-z])",
     re.I,
 )
 _PRIOR_HEADING = re.compile(

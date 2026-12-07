@@ -532,7 +532,12 @@ class MaiPositModelGateway:
                     raise MaiPositUnavailable("mAI stream reported an error event.")
         except MaiPositUnavailable:
             raise
-        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        except ValueError:
+            # A connection cut mid-frame (binary) or mid-line (SSE JSON) is a
+            # truncated stream, not a malformed envelope: allow the single retry.
+            logger.warning("mai_posit_stream_truncated model=%s parts=%d", model_id, len(parts))
+            raise _IncompleteStreamError("mAI stream ended mid-frame.") from None
+        except (KeyError, TypeError, UnicodeDecodeError):
             raise MaiPositUnavailable("mAI returned an invalid stream envelope.") from None
         return self._parse_converse_body(
             {
@@ -884,8 +889,9 @@ def _fetch_public_article_with_reason(
             if published is None and date_basis is None:
                 title_date = _publication_date_from_title(title_text)
                 if title_date is not None and title_date <= date.today():
+                    # Month named in the title: approximate, labelled as such.
                     published = title_date
-                    date_basis = "source_excerpt"
+                    date_basis = "title_month"
             return (
                 {
                     "url": _normalize_source_url(url),
@@ -1356,19 +1362,21 @@ class MaiPositResearchGateway:
             title_date = _publication_date_from_title(title)
             if title_date is not None and title_date > review_date:
                 title_date = None
-            explicit_date = (
-                _publication_date_from_excerpt(snippet)
-                or _publication_date_from_url(norm_url)
-                or title_date
+            excerpt_date = _publication_date_from_excerpt(snippet)
+            url_date = None if excerpt_date else _publication_date_from_url(norm_url)
+            explicit_date = excerpt_date or url_date or title_date
+            explicit_basis = (
+                "source_excerpt" if excerpt_date
+                else "canonical_url" if url_date
+                else "title_month" if title_date
+                else None
             )
             articles[norm_url] = {
                 "url": norm_url,
                 "title": title,
                 "publisher": pub,
                 "published_at": explicit_date.isoformat() if explicit_date else None,
-                "publication_date_basis": (
-                    "source_excerpt" if explicit_date else None
-                ),
+                "publication_date_basis": explicit_basis,
                 "text": snippet,
                 "_provider_cited": True,
             }

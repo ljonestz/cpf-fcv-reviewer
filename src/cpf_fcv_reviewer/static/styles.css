@@ -869,6 +869,7 @@ dialog.hiw-modal::backdrop { background: rgba(0, 34, 68, .48); }
 .assistant-conversation { display: grid; gap: 10px; min-width: 0; margin: 16px 0; }
 .assistant-conversation:empty { display: none; }
 .assistant-message { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.assistant-message p, .assistant-message li { white-space: normal; }
 .assistant-message-user { border-left: 4px solid var(--blue); background: #f7fbfc; }
 .assistant-message-assistant { border-left: 4px solid var(--cyan); background: #fff; }
 .assistant-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }

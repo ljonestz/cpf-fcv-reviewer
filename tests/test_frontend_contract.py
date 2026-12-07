@@ -875,8 +875,8 @@ for (const [n, expected] of cases) {{
 def test_save_reminder_and_upload_classification_wording():
     html = HTML.read_text(encoding="utf-8")
     assert (
-        "Reviews are kept for 24 hours and may be cleared when the service is updated. "
-        "Save the session file to keep a copy."
+        "Reviews are held temporarily and can be cleared when the service restarts. "
+        "This page keeps a copy while it stays open; save the session file to keep one."
     ) in html
     assert (
         "You may upload documents up to Confidential. "

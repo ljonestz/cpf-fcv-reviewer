@@ -537,6 +537,49 @@ def validate_evidence_completeness(
         )
 
 
+_NON_TERMINAL_ABBREVIATIONS = frozenset(
+    {
+        "p", "pp", "e.g", "i.e", "no", "nos", "para", "paras", "vs", "etc", "cf",
+        "al", "fig", "u.s", "u.k", "u.n", "mr", "mrs", "ms", "dr", "st", "art",
+        "sec", "ch", "vol", "approx", "jan", "feb", "mar", "apr", "jun", "jul",
+        "aug", "sep", "sept", "oct", "nov", "dec",
+    }
+)
+_SENTENCE_OPENERS = "\"'(“‘["
+
+
+def _is_sentence_boundary(text: str, mark_index: int, end: int) -> bool:
+    """True when the punctuation at mark_index ends a sentence.
+
+    Rejects abbreviations ("p. 14", "e.g. the"), list numerals ("1. Do X") and
+    initials, and requires the next sentence to open with a capital, a digit or
+    an opening quote or bracket.
+    """
+    if text[mark_index] == ".":
+        token = re.search(r"([A-Za-z0-9.]+)$", text[:mark_index])
+        word = token.group(1).casefold() if token else ""
+        if word in _NON_TERMINAL_ABBREVIATIONS or word.isdigit() or len(word) == 1:
+            return False
+    following = text[end:].lstrip()
+    if not following:
+        return True
+    first = following[0]
+    return first.isupper() or first.isdigit() or first in _SENTENCE_OPENERS
+
+
+_PLACEHOLDER_COMMENT_REFERENCE_RE = re.compile(
+    r"\b(?:not\s+(?:supplied|provided|available|readable)|no\s+(?:comment|review comments?)\b"
+    r"|unavailable|placeholder)",
+    re.IGNORECASE,
+)
+
+
+def is_informative_comment_reference(value: str | None) -> bool:
+    """False for empty or placeholder references such as 'Comment text not supplied'."""
+    text = (value or "").strip()
+    return bool(text) and not _PLACEHOLDER_COMMENT_REFERENCE_RE.search(text)
+
+
 def _sentence_parts(text: str) -> tuple[str, ...]:
     normalized = " ".join(str(text).split())
     if not normalized:
@@ -546,6 +589,8 @@ def _sentence_parts(text: str) -> tuple[str, ...]:
     start = 0
     for match in re.finditer(r"[.!?](?=[\"')\]]?(?:\s|$))", normalized):
         end = match.end()
+        if not _is_sentence_boundary(normalized, match.start(), end):
+            continue
         sentence = normalized[start:end].strip()
         if sentence:
             parts.append(sentence)
@@ -573,11 +618,23 @@ def _append_inline_prose(paragraph, text: str) -> None:
             paragraph.add_run(part)
 
 
-_XML_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_XML_ILLEGAL_CHARS_RE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]"
+)
 
 
 def _xml_safe(value: str) -> str:
     return _XML_ILLEGAL_CHARS_RE.sub("", value)
+
+
+def _xml_safe_tree(value):
+    if isinstance(value, str):
+        return _xml_safe(value)
+    if isinstance(value, dict):
+        return {key: _xml_safe_tree(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_xml_safe_tree(item) for item in value)
+    return value
 
 
 def _add_readable_paragraph(
@@ -598,7 +655,13 @@ def _add_readable_paragraph(
         )
         if num_id is not None:
             _apply_num_id(paragraph, num_id)
-        sentences = _sentence_parts(chunk) if lead_bold and "**" not in chunk else ()
+        plain_prose = (
+            lead_bold
+            and "**" not in chunk
+            and "\n" not in chunk
+            and not re.match(r"\s*(?:[-*•#]|\d+[.)]\s)", chunk)
+        )
+        sentences = _sentence_parts(chunk) if plain_prose else ()
         if len(sentences) >= 2:
             paragraph.add_run(sentences[0]).bold = True
             paragraph.add_run(" " + " ".join(sentences[1:]))
@@ -1258,6 +1321,18 @@ _BASIS_STOPWORDS = frozenset(
 _BASIS_NEAR_DUPLICATE = 0.6
 # The absence rule and the advisory boundary are stated once by the application;
 # drop model restatements.
+# The main review never sees earlier comments (they are checked separately
+# afterwards), so it may say they were "not supplied"; drop that claim when the
+# follow-through report exists.
+PRIOR_COMMENTS_WITHHELD_NOTE = (
+    "Earlier review comments were held back from the main review and checked "
+    "separately under \"Earlier comments: follow-through\"."
+)
+_PRIOR_COMMENTS_UNAVAILABLE = re.compile(
+    r"\b(?:earlier|previous|prior)\s+(?:review\s+)?comments?\b[^.;]*"
+    r"\b(?:not\s+(?:supplied|available|provided|readable)|placeholders?)\b",
+    re.I,
+)
 _ABSENCE_RESTATEMENT = re.compile(
     r"evidence of absence|missing items? (?:are|is) not treated"
     r"|\bmakes? no\b[^.;]*\bdeterminations?\b",
@@ -1313,7 +1388,7 @@ def basis_coverage_note(result: ReviewResult) -> str:
 
 
 def basis_limitation_groups(
-    result: ReviewResult, *, undated_sources: bool = False
+    result: ReviewResult, *, undated_sources: bool = False, prior_comments_checked: bool = False
 ) -> dict[str, list[str]]:
     """Sort each limitation once into its Basis part, dropping duplicates,
     near-duplicates of the coverage note or earlier limitations, absence-rule
@@ -1332,6 +1407,8 @@ def basis_limitation_groups(
         if not entry or key in seen or any(p.search(entry) for p in _TELEMETRY_LIMITATIONS):
             continue
         tokens = _basis_tokens(entry)
+        if prior_comments_checked and _PRIOR_COMMENTS_UNAVAILABLE.search(entry):
+            continue
         if _ABSENCE_RESTATEMENT.search(entry) or (
             not _FALLBACK_LIMITATION.search(entry) and _basis_near_duplicate(tokens, seen_tokens)
         ):
@@ -1375,12 +1452,15 @@ def _add_basis_and_limitations(
     evidence: dict[str, EvidenceItem],
     *,
     bullet_num_id: int,
+    prior_comments_checked: bool = False,
 ) -> None:
     document.add_heading(BASIS_ANNEX_HEADING, level=1)
     doc_type = document_type_label(result.document_coverage.primary_document)
     sources, unresolved = cited_external_sources(result, evidence)
     groups = basis_limitation_groups(
-        result, undated_sources=any(item.source_date is None for item in sources)
+        result,
+        undated_sources=any(item.source_date is None for item in sources),
+        prior_comments_checked=prior_comments_checked,
     )
 
     def bullets(items: list[str]) -> None:
@@ -1408,6 +1488,7 @@ def _add_basis_and_limitations(
         "Wider contextual documents: "
         + (", ".join(coverage.context_documents) or "none supplied") + ".",
         basis_coverage_note(result),
+        PRIOR_COMMENTS_WITHHELD_NOTE if prior_comments_checked else "",
     ]
     _add_basis_paragraph(document, "Documents reviewed.", " ".join(r for r in reviewed if r))
     bullets(groups["other"])
@@ -1509,6 +1590,20 @@ def build_docx(
             refs = set((*check.prior_evidence_ids, *check.current_evidence_ids))
             if not refs <= evidence.keys():
                 raise EvidenceCompletenessError("Follow-through citations are unavailable.")
+    # Model output and imported sessions can carry characters lxml rejects;
+    # sanitize every string once here rather than at each Word call site.
+    result = type(result).model_validate(_xml_safe_tree(result.model_dump(mode="python")))
+    evidence = {
+        key: type(item).model_validate(_xml_safe_tree(item.model_dump(mode="python")))
+        for key, item in evidence.items()
+    }
+    if prior_comment_report is not None:
+        prior_comment_report = type(prior_comment_report).model_validate(
+            _xml_safe_tree(prior_comment_report.model_dump(mode="python"))
+        )
+    country = _xml_safe(country)
+    review_comments = _xml_safe(review_comments)
+    review_comment_headings = tuple(_xml_safe(h) for h in review_comment_headings)
     document = Document()
     del hydrated_referrals
     _, bullet_num_id = _configure_document(
@@ -1624,7 +1719,7 @@ def build_docx(
                 _add_readable_paragraph(document, area.why_it_matters)
                 _add_labelled_paragraph(document, "Recommended action", area.recommended_action)
                 _add_labelled_paragraph(document, "Target", target_text(area.target_locator))
-            if area.comment_reference:
+            if is_informative_comment_reference(area.comment_reference):
                 _add_labelled_paragraph(document, "Comment addressed", area.comment_reference)
     else:
         document.add_paragraph("No priority areas were returned for this review.")
@@ -1700,7 +1795,10 @@ def build_docx(
         else:
             document.add_paragraph("Draft review comments are not available for this assessment.")
     if core:
-        _add_basis_and_limitations(document, result, evidence, bullet_num_id=bullet_num_id)
+        _add_basis_and_limitations(
+            document, result, evidence, bullet_num_id=bullet_num_id,
+            prior_comments_checked=prior_comment_report is not None,
+        )
 
     _apply_report_layout(document, created_at=result.metadata.created_at)
 

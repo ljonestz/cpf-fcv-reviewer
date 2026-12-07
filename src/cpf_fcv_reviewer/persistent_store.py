@@ -214,6 +214,12 @@ class SQLiteSessionStore:
                     _encode({"type": event_type, "data": deepcopy(data)}),
                 ),
             )
+            # Progress events double as a heartbeat so requeue_stale only
+            # reclaims runs whose worker has genuinely stopped.
+            connection.execute(
+                "UPDATE sessions SET updated_at = ? WHERE session_id = ? AND status = 'running'",
+                (now, session_id),
+            )
 
     def read_events(self, session_id: str, after: int = 0) -> tuple[tuple[int, dict], ...]:
         now = self._now()

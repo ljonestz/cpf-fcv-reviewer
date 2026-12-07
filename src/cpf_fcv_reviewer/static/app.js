@@ -92,6 +92,7 @@ const retryableResearchCodes = new Set([
 ]);
 const retryableReviewCodes = new Set([
   "review_failed",
+  "review_schema_invalid",
   "model_timeout",
   "model_capacity",
 ]);
@@ -203,6 +204,7 @@ const CORE_QUESTION_EXPLANATIONS = {
 };
 
 let latestAssistantHistory = [];
+const sessionCacheKey = "cpf-screener-session-cache";
 
 let journeyStartedAt;
 let journeyStageStartedAt;
@@ -333,6 +335,13 @@ function resetProgress() {
   remainingTime.textContent = "About 4-11 minutes remaining";
 }
 
+// Mirrors export_docx.is_informative_comment_reference: hide placeholder references.
+const placeholderCommentReference = /\b(?:not\s+(?:supplied|provided|available|readable)|no\s+(?:comment|review comments?)\b|unavailable|placeholder)/i;
+function isInformativeCommentReference(value) {
+  const textValue = String(value || "").trim();
+  return Boolean(textValue) && !placeholderCommentReference.test(textValue);
+}
+
 const failureLabels = {
   model_timeout: "The model timed out. Try the review again.",
   model_capacity: "The model service is at capacity. Please try again later.",
@@ -344,8 +353,8 @@ const failureLabels = {
   package_document_count_exceeded: "More than 40 package documents were uploaded. Combine or remove some, or move background material to Wider contextual information.",
   package_document_too_large: "A package document is longer than 250 pages or 600,000 characters. Split it, or upload only the relevant sections.",
   package_document_unreadable: "A package document has no readable text. Upload a text-searchable PDF, Word document, or text file.",
-  review_schema_invalid: "The review could not be completed.",
-  review_failed: "The review could not be completed.",
+  review_schema_invalid: "The review could not be completed. The model's draft did not pass the quality checks; retrying usually works.",
+  review_failed: "The review could not be completed. This is usually a temporary model-service problem; your files are still held, so you can retry once without uploading again.",
 };
 
 function setProgressRunningPresentation(running) {
@@ -1152,7 +1161,7 @@ function renderPriorityAreas(result, anchorIds) {
     titleWrap.className = "fr-pc-title";
     const meta = document.createElement("div");
     meta.className = "fr-pc-meta";
-    if (area.comment_reference) meta.append(text("span", area.comment_reference));
+    if (isInformativeCommentReference(area.comment_reference)) meta.append(text("span", area.comment_reference));
     const titleText = text("span", area.heading, "fr-pc-title-txt");
     const label = priorityLabelNode(result, area);
     if (label) titleText.append(document.createTextNode(" "), label);
@@ -1513,6 +1522,9 @@ function basisCoverageNote(result) {
   return kept.join(" ");
 }
 
+// Mirrors export_docx._PRIOR_COMMENTS_UNAVAILABLE.
+const PRIOR_COMMENTS_UNAVAILABLE = /\b(?:earlier|previous|prior)\s+(?:review\s+)?comments?\b[^.;]*\b(?:not\s+(?:supplied|available|provided|readable)|placeholders?)\b/i;
+
 function basisLimitationGroups(result, undatedSources = false) {
   const groups = {mode: [], other: [], missing: [], time: [], fallback: []};
   const candidates = [...(result.limitations || [])];
@@ -1525,6 +1537,7 @@ function basisLimitationGroups(result, undatedSources = false) {
     const key = entry.toLowerCase();
     if (!entry || seen.has(key) || TELEMETRY_LIMITATIONS.some((pattern) => pattern.test(entry))) continue;
     const tokens = basisTokens(entry);
+    if (result.prior_comment_report && PRIOR_COMMENTS_UNAVAILABLE.test(entry)) continue;
     if (ABSENCE_RESTATEMENT.test(entry)
       || (!FALLBACK_LIMITATION.test(entry) && basisNearDuplicate(tokens, seenTokens))) continue;
     seenTokens.push(...basisClauseTokens(entry));
@@ -1593,6 +1606,7 @@ function renderBasisAndLimitations(result, number = "") {
       `Accompanying package documents: ${cov.package_documents?.join(", ") || "none supplied"}.`,
       `Wider contextual documents: ${cov.context_documents?.join(", ") || "none supplied"}.`,
       basisCoverageNote(result),
+      result.prior_comment_report ? 'Earlier review comments were held back from the main review and checked separately under "Earlier comments: follow-through".' : "",
     ].filter(Boolean).join(" ").trim(), "coverage-note"));
   }
   if (groups.other.length) section.append(basisList(groups.other));
@@ -1834,6 +1848,7 @@ function renderEvidenceStatus(result) {
 
 function renderResult(result) {
   currentReviewResult = result;
+  cacheSessionCopy();
   if (summaryPanel === detailedPanel) {
     results.replaceChildren(renderFiveMinuteReadout(result), renderDetailedAnalysisView(result, true));
   } else {
@@ -1875,6 +1890,7 @@ function setAssistantStatus(message) {
 
 function renderAssistantHistory(history) {
   latestAssistantHistory = Array.isArray(history) ? history : [];
+  cacheSessionCopy();
   assistantConversation.replaceChildren();
   const visible = latestAssistantHistory.filter(
     item => item?.content?.trim() && !/^Dear colleagues[,\s]/i.test(item.content.trim()),
@@ -1956,7 +1972,7 @@ async function consumeAssistantStream(response, onEvent) {
 async function sendAssistantMessage(event) {
   event.preventDefault();
   const message = assistantInput.value.trim();
-  const requestAssessmentId = assessmentId;
+  let requestAssessmentId = assessmentId;
   if (
     !message || !requestAssessmentId || resetPending
     || assistantStreaming || assistantSend.disabled
@@ -1977,11 +1993,16 @@ async function sendAssistantMessage(event) {
   let responseAction = "answer";
   try {
     if (requestAssessmentId !== assessmentId || requestEpoch !== assistantRequestEpoch) return;
-    const response = await fetch(appUrl(`/api/reviews/${requestAssessmentId}/assistant`), {
+    const postAssistant = () => fetch(appUrl(`/api/reviews/${requestAssessmentId}/assistant`), {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({message, mode: "query"}),
     });
+    let response = await postAssistant();
+    if (response.status === 410 && requestAssessmentId === assessmentId && await rehydrateFromCache()) {
+      requestAssessmentId = assessmentId;
+      response = await postAssistant();
+    }
     if (!response.ok) throw new Error("Assistant request failed.");
     await consumeAssistantStream(response, (eventName, data) => {
       if (
@@ -2009,6 +2030,7 @@ async function sendAssistantMessage(event) {
       if (responseAction === "answer") {
         assistantMessage.replaceChildren(text("span", "CPF Screener", "assistant-role"), renderNarrative(responseText));
         latestAssistantHistory = [...latestAssistantHistory, {role: "user", content: message}, {role: "assistant", content: responseText}];
+        cacheSessionCopy();
       } else if (responseAction === "correct_review") {
         assistantConversation.replaceChildren();
         if (message.length > 2000) {
@@ -2091,8 +2113,18 @@ async function restoreSavedReview() {
       return;
     }
     if (response.status === 410) {
+      const restored = await rehydrateFromCache();
+      if (!isCurrentOperation(operation)) return;
+      if (restored) {
+        renderResult(restored.result);
+        if (Array.isArray(restored.result.assistant_history)) {
+          renderAssistantHistory(restored.result.assistant_history);
+        }
+        return;
+      }
       sessionStorage.removeItem(assessmentStorageKey);
       sessionStorage.removeItem(countryStorageKey);
+      sessionStorage.removeItem(sessionCacheKey);
       assessmentId = "";
       showLanding("This saved review expired. Upload again.");
       return;
@@ -2287,7 +2319,14 @@ async function retryReview() {
       if (response.status === 410) {
         showRecoverableFailure("This volatile review session expired. Upload again.");
       } else if (response.status === 409) {
-        await restoreSavedReview();
+        const body = await response.json().catch(() => ({}));
+        if (body && body.error === "retry_limit") {
+          showRecoverableFailure(
+            "This review has already been retried once and stopped again. Start a new review, or contact the CPF Screener team if it keeps happening.",
+          );
+        } else {
+          await restoreSavedReview();
+        }
       } else {
         showRecoverableFailure("The review could not restart. Retry review, or start a new review.", {
           retryable: true,
@@ -2379,7 +2418,10 @@ async function downloadDocx() {
   if (!assessmentId) return;
   clearDownloadError();
   try {
-    const response = await fetch(appUrl(`/api/reviews/${assessmentId}/export.docx`));
+    let response = await fetch(appUrl(`/api/reviews/${assessmentId}/export.docx`));
+    if (response.status === 410 && await rehydrateFromCache()) {
+      response = await fetch(appUrl(`/api/reviews/${assessmentId}/export.docx`));
+    }
     if (!response.ok || response.status === 202) {
       showDownloadError(downloadErrorMessage(response.status));
       return;
@@ -2403,9 +2445,8 @@ async function downloadDocx() {
 
 document.querySelector("#export-docx").addEventListener("click", () => downloadDocx());
 
-function saveSessionJson() {
-  if (!currentReviewResult) return;
-  clearDownloadError();
+function buildSessionPayload() {
+  if (!currentReviewResult) return null;
   const {
     evidence_by_id: evidenceById = {},
     prior_comment_report: priorCommentReport = null,
@@ -2430,6 +2471,49 @@ function saveSessionJson() {
     prior_comment_report: priorCommentReport,
     assistant_history: latestAssistantHistory,
   };
+  return payload;
+}
+
+// Reviews live in one server process and can be lost when it is recycled or a
+// request reaches another one. Keep this tab's copy so the page can restore
+// the review transparently instead of reporting it as expired.
+function cacheSessionCopy() {
+  try {
+    const payload = buildSessionPayload();
+    if (payload) sessionStorage.setItem(sessionCacheKey, JSON.stringify(payload));
+  } catch (_error) {
+    // Storage may be full or unavailable; the manual save still works.
+  }
+}
+
+async function rehydrateFromCache() {
+  let payload = null;
+  try {
+    payload = buildSessionPayload() || JSON.parse(sessionStorage.getItem(sessionCacheKey) || "null");
+  } catch (_error) {
+    payload = null;
+  }
+  if (!payload) return null;
+  try {
+    const response = await fetch(appUrl("/api/reviews/import-session"), {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.assessment_id || !body.result) return null;
+    assessmentId = body.assessment_id;
+    sessionStorage.setItem(assessmentStorageKey, assessmentId);
+    return body;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function saveSessionJson() {
+  const payload = buildSessionPayload();
+  if (!payload) return;
+  clearDownloadError();
   const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"});
   const url = URL.createObjectURL(blob);
   const slug = (countryInput.value.trim() || "cpf-screener")
@@ -2506,6 +2590,7 @@ async function resetReview() {
   activeEventSource = undefined;
   sessionStorage.removeItem(assessmentStorageKey);
   sessionStorage.removeItem(countryStorageKey);
+  sessionStorage.removeItem(sessionCacheKey);
   assessmentId = "";
   currentReviewResult = null;
   latestAssistantHistory = [];
