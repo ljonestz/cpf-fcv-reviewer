@@ -43,6 +43,7 @@ from .email_draft import email_failure_reason, generate_peer_email
 from .evidence_builder import build_evidence_pack, build_reproducible_evidence_pack
 from .extraction import (
     PDF_SAMPLING_WARNING_SUFFIX,
+    ContextDocumentCountExceeded,
     DiagnosticCoverageUnavailable,
     DocumentTooLarge,
     DocumentUnreadable,
@@ -123,7 +124,8 @@ PRIMARY_MAX_UNCOMPRESSED_BYTES = 50_000_000
 PRIMARY_MAX_ARCHIVE_MEMBERS = 512
 # Every package document is read in full by the model; combined size no longer stops
 # a run because oversized packages are digested (see document_digest).
-PACKAGE_MAX_DOCUMENTS = 40
+PACKAGE_MAX_DOCUMENTS = 10
+CONTEXT_MAX_DOCUMENTS = 10
 
 
 def _optional_segment_budget(name: str) -> int:
@@ -587,6 +589,8 @@ def _extract_optional_uploads(
 ) -> tuple[tuple, tuple, tuple[str, ...]]:
     if strict_package and len(items) > PACKAGE_MAX_DOCUMENTS:
         raise PackageDocumentCountExceeded("Package document-count budget exceeded.")
+    if not strict_package and len(items) > CONTEXT_MAX_DOCUMENTS:
+        raise ContextDocumentCountExceeded("Context document-count budget exceeded.")
     documents = []
     retained_uploads = []
     warnings = []

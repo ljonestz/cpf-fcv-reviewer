@@ -86,17 +86,18 @@
           <label class="upload-zone zone-wrap" for="package-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
             <span class="upload-zone-title">Accompanying CPF package documents</span>
-            <span class="upload-zone-description">CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, or FCVE notes. Max 40 documents.</span>
+            <span class="upload-zone-description">CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, or FCVE notes. Max 10 documents.</span>
             <input id="package-documents" name="package_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
           <label class="upload-zone zone-wrap" for="context-documents">
             <span class="upload-badge upload-badge-optional">Optional</span>
             <span class="upload-zone-title">Wider contextual information</span>
-            <span class="upload-zone-description">Upload any other relevant country-related information, including the latest RRA, FCV diagnostics, earlier review comments, and other country analyses. Regardless of uploads, the tool will also run a review of trusted online public sources. Up to 80 MB total across uploads.</span>
+            <span class="upload-zone-description">Upload any other relevant country-related information, including the latest RRA, FCV diagnostics, earlier review comments, and other country analyses. Regardless of uploads, the tool will also run a review of trusted online public sources. Max 10 documents.</span>
             <input id="context-documents" name="context_documents" type="file" accept=".pdf,.docx,.txt,.md" multiple>
           </label>
         </div>
 
+        <p id="upload-size-note" class="helper">Up to 80 MB in total across all uploads.</p>
         <p id="upload-summary" class="helper upload-summary" aria-live="polite"></p>
         <div id="country-detection" class="country-detection" aria-live="polite"></div>
         <input id="country" name="country" type="hidden">
@@ -324,7 +325,7 @@
         <p class="hiw-lead">Upload your primary draft plus optional package and country documents across three clear zones (up to 80 MB total per run).</p>
         <ul class="hiw-bullets">
           <li><strong>Draft CPF / CEN (Max 1 document):</strong> Required PDF, Word, or text draft. Used for country detection and as the primary evidence lens.</li>
-          <li><strong>Accompanying CPF package documents (Max 40 documents):</strong> CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, and FCVE notes to ground portfolio implications and government commitment.</li>
+          <li><strong>Accompanying CPF package documents (Max 10 documents):</strong> CLRs, PLRs, exported Portfolio Briefings (DOCX or PDF), results frameworks, risk annexes, and FCVE notes to ground portfolio implications and government commitment.</li>
           <li><strong>Wider contextual information:</strong> Latest RRA, FCV diagnostics, earlier review comments, and country analyses. Earlier review comments are automatically separated and checked after the independent review.</li>
         </ul>
       </section>
@@ -338,7 +339,7 @@
         <ul class="hiw-bullets">
           <li><strong>Trusted institutional and public sources:</strong> Checks World Bank, ReliefWeb, International Crisis Group, and other verified public sources bounded up to the review date.</li>
           <li><strong>Publication-date discipline:</strong> Retains exact diagnostic publication months and marks unverified reporting clearly so teams know what needs field verification.</li>
-          <li><strong>Evidence traceability:</strong> Every factual citation stays linked to a real document location or retrieved source in the collapsed annex.</li>
+          <li><strong>Evidence traceability:</strong> Every factual citation stays linked to a real document location or retrieved source; external sources are listed in Annex A, Basis and limitations.</li>
         </ul>
       </section>
 
@@ -357,12 +358,12 @@
 
       <section class="hiw-pane" data-hiw-pane="outputs" role="tabpanel" hidden>
         <div class="hiw-canvas-head">
-          <h3>Two Complementary Readouts and Native Word Exports</h3>
+          <h3>Two Complementary Readouts and a Native Word Report</h3>
           <span class="hiw-step-tag">Step 4</span>
         </div>
-        <p class="hiw-lead">Results open in a clean two-tab layout paired with downloadable Word documents for editing and sharing.</p>
+        <p class="hiw-lead">Results open in a clean two-tab layout paired with one downloadable Word report for editing and sharing.</p>
         <ul class="hiw-bullets">
-          <li><strong>Five-minute readout:</strong> Snapshot scorecard, Corporate Checkpoints, core question summaries, and linked priority actions for quick executive review.</li>
+          <li><strong>Five-minute readout:</strong> Overall assessment, up to four labelled priority measures, and a stage-aware close for the meeting chair.</li>
           <li><strong>Detailed analysis:</strong> Connected narrative report with expandable priority action cards, one-click Copy buttons, and a collapsed disclosure for CMU and downstream operational notes.</li>
           <li><strong>Follow-on Q&amp;A:</strong> Ask clarifying questions or supply new context after the review finishes.</li>
         </ul>

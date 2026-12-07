@@ -410,6 +410,7 @@ def test_frontend_explains_each_package_failure(code):
 
 def test_frontend_mirrors_server_upload_limits_before_submission():
     assert f"const PACKAGE_MAX_DOCUMENTS = {runtime.PACKAGE_MAX_DOCUMENTS};" in APP_JS
+    assert f"const CONTEXT_MAX_DOCUMENTS = {runtime.CONTEXT_MAX_DOCUMENTS};" in APP_JS
     assert "const UPLOAD_MAX_BYTES = 80 * 1024 * 1024;" in APP_JS
     assert "|| uploadLimitExceeded;" in APP_JS
     assert 'id="upload-summary"' in INDEX_HTML

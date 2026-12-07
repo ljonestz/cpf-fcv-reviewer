@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .extraction import (
+    ContextDocumentCountExceeded,
     DiagnosticCoverageUnavailable,
     DocumentTooLarge,
     DocumentUnreadable,
@@ -26,6 +27,7 @@ SAFE_FAILURES = {
     TimeoutError: "model_timeout",
     DiagnosticCoverageUnavailable: "diagnostic_coverage_unavailable",
     PackageDocumentCountExceeded: "package_document_count_exceeded",
+    ContextDocumentCountExceeded: "context_document_count_exceeded",
     PackageDocumentTooLarge: "package_document_too_large",
     PackageDocumentUnreadable: "package_document_unreadable",
     PackageCoverageUnavailable: "package_coverage_unavailable",

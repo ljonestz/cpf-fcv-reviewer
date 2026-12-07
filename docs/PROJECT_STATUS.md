@@ -1,5 +1,16 @@
 # Project status
 
+## 2026-12-07 Upload limits and December ITS handover (`f19f61d`)
+
+Live Posit release `f19f61d` (`/health` ok). Package uploads are capped at 10 documents
+(was 40) and wider-context uploads at 10 (previously uncapped), enforced on the server
+(`package_document_count_exceeded`, new `context_document_count_exceeded`) and mirrored in
+the browser. Every upload box now states a document count and the 80 MB total appears once.
+Stale "How this tool works" text (collapsed annex, scorecard, two Word exports) was corrected.
+New ITS brief covering all changes since the October handover (`9a049c0`) and the move
+from Render to Posit: `docs/handover/20261207_ITS-handover.md`. Targeted suites (361 tests)
+pass; the page labels were checked live.
+
 ## 2026-12-07 Independent review and hardening (`5434a7c`)
 
 The live Posit release is `5434a7c` (`/health` ok, `storage: volatile`, `queue: in_process`).

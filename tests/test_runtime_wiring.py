@@ -279,27 +279,38 @@ def test_runtime_full_package_reextract_replaces_sampling_warnings(monkeypatch):
     assert context["extraction_warnings"] == ("context warning", full_warning)
 
 
-def test_runtime_rejects_more_than_forty_package_documents(monkeypatch):
+def test_runtime_rejects_more_than_ten_package_documents(monkeypatch):
     uploads = tuple(
         {"name": f"annex-{index}.txt", "bytes": b"package text"}
-        for index in range(41)
+        for index in range(11)
     )
 
     with pytest.raises(PackageDocumentCountExceeded, match="document-count"):
         runtime._extract_optional_uploads(uploads, strict_package=True)
 
 
-def test_runtime_accepts_forty_package_documents():
+def test_runtime_accepts_ten_package_documents():
     uploads = tuple(
         {"name": f"annex-{index}.txt", "bytes": b"package text"}
-        for index in range(40)
+        for index in range(10)
     )
 
     documents, retained, _warnings = runtime._extract_optional_uploads(
         uploads, strict_package=True
     )
 
-    assert len(documents) == len(retained) == 40
+    assert len(documents) == len(retained) == 10
+
+
+def test_runtime_rejects_more_than_ten_context_documents():
+    from cpf_fcv_reviewer.extraction import ContextDocumentCountExceeded
+
+    uploads = tuple(
+        {"name": f"context-{index}.txt", "bytes": b"context text"}
+        for index in range(11)
+    )
+    with pytest.raises(ContextDocumentCountExceeded):
+        runtime._extract_optional_uploads(uploads)
 
 
 @pytest.mark.parametrize(

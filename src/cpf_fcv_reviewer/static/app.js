@@ -154,7 +154,8 @@ const evidenceStatusLabels = {
   document_led: "Review based primarily on submitted documents",
 };
 const COUNTRY_DETECTION_MAX_BYTES = 10 * 1024 * 1024;
-const PACKAGE_MAX_DOCUMENTS = 40;
+const PACKAGE_MAX_DOCUMENTS = 10;
+const CONTEXT_MAX_DOCUMENTS = 10;
 const UPLOAD_MAX_BYTES = 80 * 1024 * 1024;
 let uploadLimitExceeded = false;
 
@@ -350,7 +351,8 @@ const failureLabels = {
   document_too_large: "The primary document is too large to review in full. Upload a shorter version, or split the annexes into package documents.",
   diagnostic_coverage_unavailable: "The uploaded diagnostic could not be assessed in full. Upload a shorter or text-searchable version, or start a new review without it.",
   package_coverage_unavailable: "The accompanying package could not be reviewed in full. Upload fewer, shorter, or text-searchable package documents.",
-  package_document_count_exceeded: "More than 40 package documents were uploaded. Combine or remove some, or move background material to Wider contextual information.",
+  package_document_count_exceeded: "More than 10 package documents were uploaded. Keep the documents that matter most for this review, or move background material to Wider contextual information.",
+  context_document_count_exceeded: "More than 10 wider-context documents were uploaded. Keep the most recent RRA, earlier comments and the analyses that matter most.",
   package_document_too_large: "A package document is longer than 250 pages or 600,000 characters. Split it, or upload only the relevant sections.",
   package_document_unreadable: "A package document has no readable text. Upload a text-searchable PDF, Word document, or text file.",
   review_schema_invalid: "The review could not be completed. The model's draft did not pass the quality checks; retrying usually works.",
@@ -473,15 +475,19 @@ function formatMegabytes(bytes) {
 
 function updateUploadSummary() {
   const packageFiles = selectedFiles(packageFileInput);
+  const contextFiles = selectedFiles(contextFileInput);
   const allFiles = [
     ...selectedFiles(primaryFileInput),
     ...packageFiles,
-    ...selectedFiles(contextFileInput),
+    ...contextFiles,
   ];
   const totalBytes = allFiles.reduce((sum, file) => sum + (file.size || 0), 0);
   const problems = [];
   if (packageFiles.length > PACKAGE_MAX_DOCUMENTS) {
     problems.push(`Remove ${packageFiles.length - PACKAGE_MAX_DOCUMENTS} package documents: the limit is ${PACKAGE_MAX_DOCUMENTS}.`);
+  }
+  if (contextFiles.length > CONTEXT_MAX_DOCUMENTS) {
+    problems.push(`Remove ${contextFiles.length - CONTEXT_MAX_DOCUMENTS} wider-context documents: the limit is ${CONTEXT_MAX_DOCUMENTS}.`);
   }
   if (totalBytes > UPLOAD_MAX_BYTES) {
     problems.push(`Reduce the upload by ${formatMegabytes(totalBytes - UPLOAD_MAX_BYTES)}: the limit is ${formatMegabytes(UPLOAD_MAX_BYTES)} in total.`);

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from io import BytesIO
-import re
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -30,6 +30,10 @@ class DiagnosticCoverageUnavailable(ExtractionLimitExceeded):
 
 class PackageCoverageUnavailable(ExtractionLimitExceeded):
     """Raised when supplied package documents cannot be reviewed in full."""
+
+
+class ContextDocumentCountExceeded(PackageCoverageUnavailable):
+    """Too many wider-context documents were uploaded."""
 
 
 class PackageDocumentCountExceeded(PackageCoverageUnavailable):
