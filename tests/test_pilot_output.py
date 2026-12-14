@@ -329,12 +329,20 @@ def test_website_renders_new_readout_labels_close_and_cited_sources():
         PILOT_HARNESS
         + r'''
         nodes["#country"].value = "Yemen";
-        const s = textOf(hooks.renderFiveMinuteReadout(pilot));
-        const d = textOf(hooks.renderDetailedAnalysis(pilot));
+        const echoedPilot = {...base,
+          readout_overview: "Chair paragraph one.\n\nChair paragraph two.",
+          before_review: {
+            for_review: "At this ROC/OC, settle the scenarios.",
+            after_approval: "The PLR can carry indicators.",
+          },
+          review_close: "Shared aim.\n\nQuestions for the meeting.\n\nWhat can follow.",
+        };
+        const s = textOf(hooks.renderFiveMinuteReadout(echoedPilot));
+        const d = textOf(hooks.renderDetailedAnalysis(echoedPilot));
         const must = (cond, msg) => { if (!cond) { console.error(msg + "\n" + s + "\n---\n" + d); process.exit(1); } };
         must(s.includes("Chair paragraph one.") && !s.includes("Detailed overall paragraph."), "readout_overview not used");
         must(s.includes("First Raise at the ROC/OC") && s.includes("Second Consider"), "readout labels missing");
-        must(s.includes("Before the ROC/OC") && s.includes("For the ROC/OC: Settle the scenarios.") && s.includes("After approval: The PLR can carry indicators."), "readout close wrong");
+        must(s.includes("Before the ROC/OC") && s.includes("For the ROC/OC: Settle the scenarios.") && !s.includes("At this ROC/OC") && s.includes("After approval: The PLR can carry indicators."), "readout close wrong");
         must(!s.includes("Check annex") && !s.includes("The detailed analysis sets out"), "old close still shown");
         must(d.includes("Fit with Yemen's fragility context"), "country heading missing");
         must(d.includes("First Raise at the ROC/OC"), "detailed label missing");
@@ -384,7 +392,7 @@ def test_review_prompt_carries_pilot_prose_rules_and_keeps_guardrails():
     from cpf_fcv_reviewer.prompts import load_prompt
 
     prompt = " ".join(load_prompt("review").split())
-    assert prompt.startswith("Version: 4.6.0")
+    assert prompt.startswith("Version: 4.6.1")
     for phrase in (
         '"parts ways", "carry weight"', '"drivers-to-outcomes"', '"rather than a slogan"',
         '"working filter"', '"equally specific"', '"the supplied text"', '"coherent logic"',
@@ -398,6 +406,8 @@ def test_review_prompt_carries_pilot_prose_rules_and_keeps_guardrails():
         "The draft CPF builds...", "The central weakness is...",
         "Keep country-level development, poverty, unemployment, or conflict statistics out of overall_read and readout_overview",
         "put one main idea or at most two closely linked gaps in a sentence",
+        "avoid sentences with long lists of three or more items",
+        '"Against that..."',
         # Existing guardrails stay intact.
         "You must not determine policy applicability, compliance, clearance, eligibility",
         "Do not make any policy, compliance, eligibility, endorsement, or clearance determination.",

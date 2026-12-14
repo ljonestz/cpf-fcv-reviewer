@@ -1633,6 +1633,11 @@ def _add_priority_summary_table(document: Document, result: ReviewResult, doc_ty
                 _styled_run(paragraph, val, 8.5, color=BLACK if col_idx == 2 else MUTED)
 
 
+_RESULTS_HEADING_RE = re.compile(
+    r"results|annex|matrix|framework|hlo|objective|indicator|outcome", re.IGNORECASE
+)
+
+
 def _illustrative_wording_placement(area, doc_type: str) -> str:
     dest = getattr(area, "destination", None)
     dest_labels = {
@@ -1656,6 +1661,12 @@ def _illustrative_wording_placement(area, doc_type: str) -> str:
         loc_part = element
     else:
         loc_part = ""
+    if (
+        dest == "results_framework"
+        and loc_part
+        and (not heading or not _RESULTS_HEADING_RE.search(heading))
+    ):
+        return f"{dest_label} (see {loc_part})"
     if dest_label and loc_part:
         return f"{dest_label} - {loc_part}"
     return dest_label or loc_part

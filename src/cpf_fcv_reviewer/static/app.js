@@ -1120,6 +1120,13 @@ function illustrativeWordingPlacement(area, docType) {
   else if (heading) locPart = `"${heading}"`;
   else if (page) locPart = `p. ${page}`;
   else if (element) locPart = element;
+  if (
+    area?.destination === "results_framework"
+    && locPart
+    && (!heading || !/results|annex|matrix|framework|hlo|objective|indicator|outcome/i.test(heading))
+  ) {
+    return `${destLabel} (see ${locPart})`;
+  }
   if (destLabel && locPart) return `${destLabel} - ${locPart}`;
   return destLabel || locPart;
 }
@@ -1363,6 +1370,18 @@ function renderPrioritySummaryTable(result) {
   return table;
 }
 
+function stripLeadingStageLabel(value) {
+  const stripped = String(value || "")
+    .trim()
+    .replace(
+      /^(?:at\s+this|for\s+the)\s+(?:concept\s+review|decision\s+review|roc\/oc|next\s+review|finalization|response\s+to\s+comments)\s*[,:\-]\s*/i,
+      "",
+    )
+    .trim();
+  if (!stripped) return "";
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
 function renderFiveMinuteReadout(result) {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
   fragment.append(text("p", "Executive summary", "read-time"));
@@ -1441,7 +1460,7 @@ function renderFiveMinuteReadout(result) {
     before.className = "fr-section fr-readout-before";
     before.append(text("h2", stageCloseLabel(result), "fr-h2c"));
     const lines = [
-      [STAGE_FOR_LABELS[stage] || "For the next review", close.for_review],
+      [STAGE_FOR_LABELS[stage] || "For the next review", stripLeadingStageLabel(close.for_review)],
       [LATER_STAGES.has(stage) ? "Later" : "After approval", close.after_approval],
     ];
     for (const [label, value] of lines) {

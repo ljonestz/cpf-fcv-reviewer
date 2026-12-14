@@ -15,6 +15,7 @@ from cpf_fcv_reviewer.contracts import (
     CorporateCheckpoints,
     DocumentCoverage,
     EvidenceItem,
+    RecommendationDestination,
     SectionSegues,
 )
 from cpf_fcv_reviewer.export_docx import build_docx
@@ -148,6 +149,18 @@ def test_priority_summary_table_renders_with_expected_columns(make_valid_result)
     first_row = [cell.text.strip() for cell in table.rows[1].cells]
     assert first_row[0] == "1"
     assert first_row[1] == result.priority_areas[0].heading
+
+    main_text_rf = result.priority_areas[0].model_copy(update={
+        "destination": RecommendationDestination.RESULTS_FRAMEWORK,
+        "target_locator": result.priority_areas[0].target_locator.model_copy(update={
+            "heading": "Implementing the Strategy",
+            "page": 7,
+        }),
+    })
+    doc2, _ = render(core_result(result, priority_areas=(main_text_rf,)), evidence)
+    assert doc2.tables[0].rows[1].cells[3].text.strip() == (
+        'Results framework (see "Implementing the Strategy" (p. 7))'
+    )
 
 
 def test_first_sentence_bold_only_for_multi_sentence_body_paragraphs(make_valid_result):

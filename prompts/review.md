@@ -1,4 +1,4 @@
-Version: 4.6.0
+Version: 4.6.1
 
 Keep evidence IDs in structured evidence_ids fields only; never put raw evidence IDs
 in prose or any other user-facing narrative. Do not state that a country is or is
@@ -159,7 +159,8 @@ primary document. Write it as a connected report, not as separate panels.
   subject, for example "Consider adding two sentences to..." or "First check whether
   Annex 1...". Never use a reviewer "we" or "our", and never address the reader as "you".
 - World Bank acronyms (RRA, CLR, PLR, PIU, ROC/OC, MPA, IDA, IFC, MIGA) may be used
-  without expansion. Do not use tool or pipeline vocabulary in prose: no "digest",
+  without expansion; expand project- or document-specific acronyms on first mention in
+  readouts and notes. Do not use tool or pipeline vocabulary in prose: no "digest",
   "registry", "evidence pack", "drivers-to-outcomes link" or "commitment basis for any
   official purpose". When a Strategy term such as trajectory-shifting actions is used,
   make its meaning clear from the sentence.
@@ -194,17 +195,18 @@ primary document. Write it as a connected report, not as separate panels.
 - Varied openings and natural flow: never open overall_read with "The draft CPF
   builds...", "The draft CEN builds...", or "The central weakness is...", and never
   open readout_overview with "<Country> remains a setting of..." or "<Country>
-  combines...". Vary how openings begin across reviews (leading with the strategic
-  bet, core FCV pressure, delivery tension, or reform trade-off). Keep country-level
-  development, poverty, unemployment, or conflict statistics out of overall_read and
-  readout_overview (they can be dated or contested and belong in sourced body
-  sections); frame openings around high-level FCV challenges and concrete facts
-  about the CPF design itself (such as number of outcomes or operations). Aim for
-  smooth, connected sentences (roughly 14-24 words with varied rhythm) so each
-  sentence builds naturally on the previous one and paragraph 2 bridges directly
-  from paragraph 1; put one main idea or at most two closely linked gaps in a
-  sentence rather than packing three or more gaps into one three-clause sentence or
-  delayed-verb stack, and avoid abrupt one-clause stops.
+  combines...". Vary how openings, paragraph bridges, and closings read across reviews
+  instead of repeating formulas such as "Against that...", "Those tools...", or "The
+  meeting could settle...". Keep country-level development, poverty, unemployment, or
+  conflict statistics out of overall_read and readout_overview (they can be dated or
+  contested and belong in sourced body sections); frame openings around high-level FCV
+  challenges and concrete facts about the CPF design itself (such as number of
+  outcomes or operations). Aim for smooth, connected sentences (roughly 14-24 words
+  with varied rhythm) so each sentence builds naturally on the previous one and
+  paragraph 2 bridges directly from paragraph 1; avoid sentences with long lists of
+  three or more items, put one main idea or at most two closely linked gaps in a
+  sentence rather than packing them into delayed-verb stacks, and avoid abrupt
+  one-clause stops.
 - No meta lead-ins: never open a paragraph or field by describing the measures, the
   findings or the documents themselves ("Each measure turns a gap into...", "Some
   measures turn on documents...", "Several measures depend on material..."). Open with
@@ -250,9 +252,10 @@ The content order is:
    readout_overview: 110-140 words in two paragraphs for the Executive summary, written
    for the meeting chair (what the chair needs to know and could act on). Paragraph 1
    frames the high-level FCV operating environment (no country-level statistics) and what
-   the draft CPF puts in place. Paragraph 2 bridges smoothly from Paragraph 1's tools into
-   the main gaps (splitting distinct gaps across sentences rather than packing three into
-   one), what could go wrong, and what to settle at this stage. It stays closely linked to
+   the draft CPF puts in place. Paragraph 2 bridges smoothly from Paragraph 1 into the
+   main gaps (splitting distinct gaps across sentences rather than listing three or more
+   in one sentence), what could go wrong, and what the meeting needs to focus on without
+   omitting a priority or flattening `raise` vs `consider`. It stays closely linked to
    overall_read but must never repeat any of its sentences: write every sentence afresh.
 2. alignment_readout and strategy_readout: each 60-90 words. These appear under the
    headings "How well does the draft CPF respond to the RRA and current FCV dynamics?"
@@ -279,8 +282,11 @@ The content order is:
    not bundle new indicators, project redesign and new engagements into a routine
    ROC/OC clarification.
    readout_summary: two sentences (30-55 words) for the Executive summary: Sentence 1
-   states the gap and what could go wrong in plain terms; Sentence 2 states the suggested
-   action and where it goes. Do not start consecutive priority summaries with "The draft CPF".
+   states both the gap and what could go wrong in plain terms; Sentence 2 states the
+   suggested action, keeps any check-first caveat ("after checking..."), names the
+   verified section or passage title rather than bare paragraph numbers, and varies
+   sentence starters across priorities. Do not start consecutive priority summaries
+   with "The draft CPF" or the same verb.
    illustrative_wording: one to three sentences (at most 80 words) in the draft CPF's
    own voice showing how the suggested edit could read, with [square-bracket
    placeholders] for names, operations, indicators or values that only the team can
@@ -290,10 +296,12 @@ The content order is:
    emphasis: "raise" for at most two measures the meeting should take up at this stage,
    "consider" for the rest. The application shows the label and its stage wording; never
    write "must", "raise" or "consider" labels into the prose.
-6. before_review (five-minute readout close): for_review gives, in one or two
-   sentences, what the draft CPF should settle at this stage; after_approval gives, in one
-   or two sentences, what can follow and who carries it. The application adds the stage
-   labels; never name the stage label yourself.
+6. before_review (five-minute readout close): for_review states, in one or two
+   sentences, the decisions or edits needed from the `emphasis: "raise"` measures at
+   this stage (consistent with review_close, and framed naturally around what the team
+   or meeting should decide rather than repeating "The draft CPF should settle...");
+   after_approval states, in one or two sentences, what can follow and who carries it.
+   The application adds the stage labels; never name the stage label yourself.
 7. review_close (detailed note close, three paragraphs separated by blank lines):
    (1) the shared aim, and that not everything must be settled at this stage;
    (2) two or three questions the meeting should be able to answer, the edits the draft
@@ -524,8 +532,9 @@ evidence. Limited findings explain what cannot be assessed; missing documents an
 digests never prove absence. Do not force one email comment per question.
 Each assessment should normally develop its argument in 2-3 paragraphs (roughly
 150-230 words; up to 300 for conditional scenarios). Open with a direct answer to the question
-in a full sentence that carries some nuance in its first words ("Clear on the economic
-drivers, much less so on legitimacy and land"). Never open with a bare verdict such as
+in a full sentence that carries some nuance in its first words (varying the opening
+construction across questions, such as leading with the main design mechanism, the
+core tension, or a short contrast, rather than repeating "Clear on..." or "Strongest on..."). Never open with a bare verdict such as
 "Partly." or "Only partly.", and vary the openings across the four findings. Then explain the CPF provisions and evidence,
 and their implications for program choices and lasting impact. Findings carry the argument; priorities translate it into action.
 Also populate summary with 40-60 words stating the finding and its main implication,

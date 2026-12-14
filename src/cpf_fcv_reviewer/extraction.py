@@ -183,6 +183,18 @@ def extract_pdf_bytes(
     return ExtractedDocument(name, tuple(segments), tuple(warnings))
 
 
+def _is_docx_section_heading(paragraph: Paragraph, text: str) -> bool:
+    style_name = paragraph.style.name if paragraph.style else ""
+    if style_name.startswith(("Heading", "Title")):
+        return True
+    if not (3 <= len(text) <= 120):
+        return False
+    if text.endswith((".", ";", ",")) or text.lower().startswith(("figure ", "table ")):
+        return False
+    non_empty_runs = [run for run in paragraph.runs if run.text and run.text.strip()]
+    return bool(non_empty_runs) and all(run.bold for run in non_empty_runs)
+
+
 def extract_docx_bytes(
     data: bytes,
     name: str,
@@ -230,7 +242,7 @@ def extract_docx_bytes(
             text = paragraph.text.strip()
             if not text:
                 continue
-            if paragraph.style and paragraph.style.name.startswith("Heading"):
+            if _is_docx_section_heading(paragraph, text):
                 heading = text
             append_segment(
                 ExtractedSegment(
