@@ -22,19 +22,22 @@ def test_five_minute_renderer_is_plain_overall_measures_and_before_meeting():
     assert '"Overall assessment"' in renderer
     assert '"Priority measures"' in renderer
     assert '"Before the meeting"' in renderer
-    assert "The detailed analysis sets out the full reasoning" in renderer
+    assert "The detailed note sets out the full reasoning" in renderer
     for retired in (
         "renderReadoutPanel",
         "renderReadoutBlock",
         "renderCorporateCheckpoints",
         "renderCoreFindings",
         "renderBasisAndLimitations",
-        "fr-scorecard",
         "fr-pair",
         "framing",
         "Evidence",
     ):
         assert retired not in renderer
+    assert "fr-scorecard" in renderer
+    assert "fr-sc-count" in renderer
+    assert "renderPrioritySummaryTable" in javascript
+    assert "fr-pri-table" in javascript
 
 
 def test_detailed_renderer_section_order_headings_and_basis_last():
@@ -212,6 +215,8 @@ def test_rendered_tabs_follow_the_restructured_contract():
           must(d.includes("Retrieved 3 sources without publication dates."), "dating limitation dropped without an undated listed source");
           must((d.match(/Annexes not supplied\./gi) || []).length === 1, "limitations not de-duplicated");
           must(d.trim().endsWith("This note is not an official WBG classification and not a compliance, eligibility, adequacy or clearance decision."), "fixed closing line missing");
+          must(allNodes(detailed).some((n) => n.className === "fr-pri-table"), "priority summary table missing");
+          must(allNodes(summary).some((n) => n.className === "fr-sc-count"), "priority count tile missing");
           const hrefs = allNodes(detailed).filter((n) => n.tagName === "a").map((n) => n.href);
           must(["#sec-overall", "#sec-fit", "#sec-questions", "#sec-corporate", "#sec-priorities", "#sec-cmu", "#sec-basis"].every((h) => hrefs.includes(h)), "toc links wrong");
         })().catch((error) => { console.error(error); process.exit(1); });

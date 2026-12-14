@@ -437,8 +437,16 @@ def test_detailed_note_first_sentence_bold_and_wording_placement_in_app_js():
               before_review: {for_review: "Act one.", after_approval: "Act two."},
             });
             const sHtml = walk(summary);
-            if (sHtml.includes("<strong>First summary sentence.")) {
-              throw Error("Five-minute readout must not lead-bold body paragraphs: " + sHtml);
+            const expectedLead =
+              "<strong>First summary sentence.</strong> Second summary sentence.";
+            if (!sHtml.includes(expectedLead)) {
+              throw Error("Executive summary scorecard must lead-bold summary: " + sHtml);
+            }
+            if (
+              !sHtml.includes('class="fr-sc-count"')
+              || !sHtml.includes('class="fr-sc-pill fr-sc-pill-raise"')
+            ) {
+              throw Error("Executive summary scorecard missing count tile or pills: " + sHtml);
             }
             const detailed = hooks.renderDetailedAnalysis({
               country: "Benin",

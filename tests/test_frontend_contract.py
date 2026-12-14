@@ -505,8 +505,8 @@ def test_results_have_accessible_summary_and_detailed_tabs():
     javascript = JS.read_text(encoding="utf-8")
 
     assert 'role="tablist"' in html
-    assert "Five-minute readout" in html
-    assert "Detailed analysis" in html
+    assert "Executive summary" in html
+    assert "Detailed note" in html
     assert "aria-selected" in javascript
     assert "ArrowLeft" in javascript
     assert "ArrowRight" in javascript

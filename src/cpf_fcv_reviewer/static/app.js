@@ -1334,24 +1334,83 @@ function fitHeading() {
   return `Fit with ${name}${name.endsWith("s") ? "'" : "'s"} fragility context and the FCV Strategy`;
 }
 
+function renderPrioritySummaryTable(result) {
+  const areas = result.priority_areas || [];
+  const docType = reportDocType(result);
+  const table = document.createElement("table");
+  table.className = "fr-pri-table";
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  for (const label of ["#", "Priority measure", "Emphasis", "Where"]) {
+    headerRow.append(text("th", label));
+  }
+  thead.append(headerRow);
+  const tbody = document.createElement("tbody");
+  for (const [index, area] of areas.entries()) {
+    const row = document.createElement("tr");
+    const whereText = illustrativeWordingPlacement(area, docType)
+      || locatorLabel(area.target_locator)
+      || "";
+    row.append(
+      text("td", String(index + 1)),
+      text("td", area.heading || ""),
+      text("td", emphasisLabel(result, area) || "-"),
+      text("td", whereText || "-"),
+    );
+    tbody.append(row);
+  }
+  table.append(thead, tbody);
+  return table;
+}
+
 function renderFiveMinuteReadout(result) {
   const fragment = document.createDocumentFragment?.() || document.createElement("div");
-  fragment.append(text("p", "Five-minute readout", "read-time"));
+  fragment.append(text("p", "Executive summary", "read-time"));
 
   const overall = document.createElement("section");
   overall.className = "fr-section fr-readout-overall";
+  const scorecard = document.createElement("div");
+  scorecard.className = "fr-scorecard";
   const snapshot = document.createElement("div");
   snapshot.className = "fr-sc-overview fr-sc-ov-text fr-readout-snapshot";
   // Older sessions have no readout_overview and fall back to overall_read.
   const overviewText = String(result.readout_overview || "").trim() || result.overall_read;
-  snapshot.append(renderNarrative(overviewText, "overall-read"));
-  overall.append(text("h2", "Overall assessment", "fr-h2c"), snapshot);
+  snapshot.append(
+    text("div", "Summary", "fr-sc-label"),
+    renderNarrative(overviewText, "overall-read", {leadBold: true}),
+  );
+  scorecard.append(snapshot);
+  const areas = result.priority_areas || [];
+  if (areas.length) {
+    const countTile = document.createElement("div");
+    countTile.className = "fr-sc-count";
+    countTile.append(
+      text("div", "Priority measures", "fr-sc-count-lbl"),
+      text("div", String(areas.length), "fr-sc-count-num"),
+    );
+    const raiseCount = areas.filter((area) => area?.emphasis === "raise").length;
+    const considerCount = areas.filter((area) => area?.emphasis === "consider").length;
+    if (raiseCount || considerCount) {
+      const pills = document.createElement("div");
+      pills.className = "fr-sc-pills";
+      const stage = result.metadata?.review_stage;
+      const raiseLabel = STAGE_RAISE_LABELS[stage] || "Raise";
+      if (raiseCount) {
+        pills.append(text("span", `${raiseCount} ${raiseLabel}`, "fr-sc-pill fr-sc-pill-raise"));
+      }
+      if (considerCount) {
+        pills.append(text("span", `${considerCount} Consider`, "fr-sc-pill fr-sc-pill-consider"));
+      }
+      countTile.append(pills);
+    }
+    scorecard.append(countTile);
+  }
+  overall.append(text("h2", "Overall assessment", "fr-h2c"), scorecard);
   fragment.append(overall);
 
   const measures = document.createElement("section");
   measures.className = "fr-section fr-readout-measures";
   measures.append(text("h2", "Priority measures", "fr-h2c"));
-  const areas = result.priority_areas || [];
   if (areas.length) {
     const list = document.createElement("ol");
     list.className = "fr-measure-list";
@@ -1408,7 +1467,7 @@ function renderFiveMinuteReadout(result) {
   }
   fragment.append(text(
     "p",
-    "The detailed analysis sets out the full reasoning, the evidence and illustrative wording for each measure.",
+    "The detailed note sets out the full reasoning, the evidence and illustrative wording for each measure.",
     "fr-closing",
   ));
   return fragment;
@@ -1757,6 +1816,7 @@ function renderDetailedAnalysisView(result, includeBasis = true) {
     const priorityLeadIn = resolveSegue(result, "priority_measures");
     pSec.append(header("sec-priorities", `Priority measures to strengthen the draft ${docType}`));
     if (priorityLeadIn) pSec.append(renderSegue(priorityLeadIn));
+    if (result.priority_areas?.length) pSec.append(renderPrioritySummaryTable(result));
     pSec.append(renderPriorityAreas(result, anchorIds));
     fragment.append(pSec);
 

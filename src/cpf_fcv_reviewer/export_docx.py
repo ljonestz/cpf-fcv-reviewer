@@ -1523,6 +1523,116 @@ def _add_basis_and_limitations(
     document.add_paragraph(CLOSING_BOUNDARY)
 
 
+def _set_cell_shading(cell, fill: str) -> None:
+    properties = cell._tc.get_or_add_tcPr()
+    for old in properties.findall(qn("w:shd")):
+        properties.remove(old)
+    properties.append(_xml("w:shd", **{"w:val": "clear", "w:color": "auto", "w:fill": fill}))
+
+
+def _set_cell_margins(cell, *, top: float = 0.06, bottom: float = 0.06,
+                      left: float = 0.08, right: float = 0.08) -> None:
+    properties = cell._tc.get_or_add_tcPr()
+    for old in properties.findall(qn("w:tcMar")):
+        properties.remove(old)
+    margins = _xml("w:tcMar")
+    for side, val in (("top", top), ("left", left), ("bottom", bottom), ("right", right)):
+        margins.append(_xml(f"w:{side}", **{"w:w": _dxa(val), "w:type": "dxa"}))
+    properties.append(margins)
+
+
+def _set_cell_borders(cell, *, bottom: tuple[int, str] | None = None) -> None:
+    properties = cell._tc.get_or_add_tcPr()
+    for old in properties.findall(qn("w:tcBorders")):
+        properties.remove(old)
+    borders = _xml("w:tcBorders")
+    for side in ("top", "left", "bottom", "right"):
+        if side == "bottom" and bottom is not None:
+            borders.append(_xml("w:bottom", **{
+                "w:val": "single", "w:sz": str(bottom[0]), "w:space": "0", "w:color": bottom[1],
+            }))
+        else:
+            borders.append(_xml(f"w:{side}", **{"w:val": "nil"}))
+    properties.append(borders)
+
+
+def _add_priority_summary_table(document: Document, result: ReviewResult, doc_type: str) -> None:
+    widths = (0.4, 2.5, 1.4, 2.2)
+    headers = ("#", "Priority measure", "Emphasis", "Where")
+    areas = result.priority_areas
+    table = document.add_table(rows=1 + len(areas), cols=4)
+    table_properties = table._tbl.tblPr
+    for child in list(table_properties):
+        table_properties.remove(child)
+    table_properties.append(_xml("w:tblW", **{"w:w": _dxa(sum(widths)), "w:type": "dxa"}))
+    table_properties.append(_xml("w:tblInd", **{"w:w": "0", "w:type": "dxa"}))
+    borders = _xml("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        if side == "bottom":
+            borders.append(_xml("w:bottom", **{
+                "w:val": "single", "w:sz": "8", "w:space": "0", "w:color": NAVY_HEX,
+            }))
+        elif side == "insideH":
+            borders.append(_xml("w:insideH", **{
+                "w:val": "single", "w:sz": "4", "w:space": "0", "w:color": GREY_LIGHT_HEX,
+            }))
+        else:
+            borders.append(_xml(f"w:{side}", **{"w:val": "nil"}))
+    table_properties.append(borders)
+    table_properties.append(_xml("w:tblLayout", **{"w:type": "fixed"}))
+    for column, width in zip(table._tbl.tblGrid.findall(qn("w:gridCol")), widths, strict=True):
+        column.set(qn("w:w"), _dxa(width))
+
+    header_row = table.rows[0]
+    header_tr_pr = header_row._tr.get_or_add_trPr()
+    header_tr_pr.append(_xml("w:cantSplit"))
+    header_tr_pr.append(_xml("w:tblHeader"))
+    for idx, heading in enumerate(headers):
+        cell = header_row.cells[idx]
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        cell._tc.get_or_add_tcPr().append(
+            _xml("w:tcW", **{"w:w": _dxa(widths[idx]), "w:type": "dxa"})
+        )
+        _set_cell_shading(cell, NAVY_HEX)
+        _set_cell_borders(cell, bottom=(18, CYAN_HEX))
+        _set_cell_margins(cell)
+        paragraph = cell.paragraphs[0]
+        paragraph.paragraph_format.space_before = Pt(0)
+        paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.paragraph_format.keep_with_next = True
+        if idx == 0:
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _styled_run(paragraph, heading, 8.5, bold=True, color=RGBColor(255, 255, 255))
+
+    for row_idx, area in enumerate(areas, start=1):
+        row = table.rows[row_idx]
+        row._tr.get_or_add_trPr().append(_xml("w:cantSplit"))
+        where = _illustrative_wording_placement(area, doc_type) or target_text(area.target_locator)
+        label = emphasis_label(result.metadata.review_stage, area.emphasis) or "-"
+        values = (str(row_idx), _xml_safe(area.heading), _xml_safe(label), _xml_safe(where or "-"))
+        for col_idx, val in enumerate(values):
+            cell = row.cells[col_idx]
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            cell._tc.get_or_add_tcPr().append(
+                _xml("w:tcW", **{"w:w": _dxa(widths[col_idx]), "w:type": "dxa"})
+            )
+            if row_idx % 2 == 0:
+                _set_cell_shading(cell, "F5F9FC")
+            _set_cell_margins(cell)
+            paragraph = cell.paragraphs[0]
+            paragraph.paragraph_format.space_before = Pt(0)
+            paragraph.paragraph_format.space_after = Pt(0)
+            if row_idx < len(areas):
+                paragraph.paragraph_format.keep_with_next = True
+            if col_idx == 0:
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                _styled_run(paragraph, val, 10, bold=True, color=CYAN)
+            elif col_idx == 1:
+                _styled_run(paragraph, val, 9, bold=True, color=BLUE)
+            else:
+                _styled_run(paragraph, val, 8.5, color=BLACK if col_idx == 2 else MUTED)
+
+
 def _illustrative_wording_placement(area, doc_type: str) -> str:
     dest = getattr(area, "destination", None)
     dest_labels = {
@@ -1693,6 +1803,8 @@ def build_docx(
     if segues is not None:
         _lead_in(document, segues.priority_measures, lead_bold=core)
     if result.priority_areas:
+        if core:
+            _add_priority_summary_table(document, result, doc_type)
         for number, area in enumerate(result.priority_areas, start=1):
             heading = document.add_heading(
                 f"{number}. {area.heading}" if core else area.heading, level=2,

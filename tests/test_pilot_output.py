@@ -363,7 +363,7 @@ def test_website_falls_back_for_old_sessions():
         const must = (cond, msg) => { if (!cond) { console.error(msg + "\n" + s + "\n---\n" + d); process.exit(1); } };
         must(s.includes("Detailed overall paragraph."), "overall_read fallback missing");
         must(!s.includes("Raise at") && !s.includes("Consider"), "labels shown for old session");
-        must(s.includes("Before the meeting") && s.includes("Check annex") && s.includes("The detailed analysis sets out"), "old close missing");
+        must(s.includes("Before the meeting") && s.includes("Check annex") && s.includes("The detailed note sets out"), "old close missing");
         must(d.includes("Before the meeting and for operations") && d.includes("Check the annex."), "old detailed close missing");
         '''
     )
@@ -384,7 +384,7 @@ def test_review_prompt_carries_pilot_prose_rules_and_keeps_guardrails():
     from cpf_fcv_reviewer.prompts import load_prompt
 
     prompt = " ".join(load_prompt("review").split())
-    assert prompt.startswith("Version: 4.5.1")
+    assert prompt.startswith("Version: 4.6.0")
     for phrase in (
         '"parts ways", "carry weight"', '"drivers-to-outcomes"', '"rather than a slogan"',
         '"working filter"', '"equally specific"', '"the supplied text"', '"coherent logic"',
@@ -395,6 +395,9 @@ def test_review_prompt_carries_pilot_prose_rules_and_keeps_guardrails():
         "a ROC/OC covers decision-critical inconsistencies and final text only",
         "An item can wait only if the PLR, annual business planning or a named operation will carry it",
         "[English translation: ...]", "Select 3-4 material",
+        "The draft CPF builds...", "The central weakness is...",
+        "Keep country-level development, poverty, unemployment, or conflict statistics out of overall_read and readout_overview",
+        "put one main idea or at most two closely linked gaps in a sentence",
         # Existing guardrails stay intact.
         "You must not determine policy applicability, compliance, clearance, eligibility",
         "Do not make any policy, compliance, eligibility, endorsement, or clearance determination.",

@@ -962,4 +962,12 @@ dialog.hiw-modal::backdrop { background: rgba(0, 34, 68, .48); }
 .fr-readout .fr-wording-text, .fr-readout .fr-wording-text * { font-style: italic; }
 .fr-readout .basis-limitations-panel .ev-flag-list { padding-left: 18px; }
 .fr-readout .fr-priority-label { color: var(--fr-grey); font-weight: 400; font-size: 12.5px; white-space: nowrap; }
+.fr-readout .fr-sc-pills { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; margin-top: 2px; }
+.fr-readout .fr-sc-pill { display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700; line-height: 1.4; border-radius: 3px; }
+.fr-readout .fr-sc-pill-raise { background: #FDE4E1; color: #B42318; }
+.fr-readout .fr-sc-pill-consider { background: #E8F5FC; color: #005A8E; }
+.fr-readout .fr-pri-table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; font-size: 13.5px; }
+.fr-readout .fr-pri-table th { text-align: left; background: var(--fr-surface); color: var(--fr-navy); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; padding: 9px 10px; border-top: 1px solid var(--fr-border); border-bottom: 2px solid var(--fr-blue); }
+.fr-readout .fr-pri-table td { padding: 9px 10px; border-bottom: 1px solid var(--fr-border); vertical-align: top; }
+.fr-readout .fr-pri-table td:first-child { font-weight: 700; color: var(--fr-blue-text); width: 32px; }
 .fr-readout .basis-label { font-weight: 700; margin: 12px 0 4px; }

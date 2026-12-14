@@ -45,7 +45,7 @@ def test_review_prompt_requires_note_first_synthesis_and_profile_controls():
 
     for phrase in (
         "connected technical review note",
-        "overall_read: 110-160 words",
+        "overall_read: 120-170 words",
         "revision_summary: short action-led titles",
         "priority_areas: actionable comments",
         "Do not create a Questions for confirmation section",
@@ -105,7 +105,7 @@ def test_review_prompt_requires_integrated_priority_led_contract():
 
     for phrase in (
         "How the draft responds to the RRA, current FCV dynamics, and the FCV Strategy",
-        "110-160 words in two paragraphs",
+        "120-170 words in two paragraphs",
         "500-700 word readout",
         "linked exactly in priority_areas order",
         "Findings carry the argument; priorities translate it into action",
@@ -421,7 +421,7 @@ def test_repair_prompt_detector_rejects_realistic_addition_permissions(contradic
     [
         ("diagnostic_map", "1.2.0"),
         ("document_digest", "1.0.0"),
-        ("review", "4.5.1"),
+        ("review", "4.6.0"),
         ("repair", "3.4.0"),
     ],
 )

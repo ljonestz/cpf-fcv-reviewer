@@ -138,6 +138,18 @@ def test_priority_measure_layout(make_valid_result):
         assert retired not in body
 
 
+def test_priority_summary_table_renders_with_expected_columns(make_valid_result):
+    result, evidence = make_valid_result
+    doc, _ = render(core_result(result), evidence)
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    headers = [cell.text.strip() for cell in table.rows[0].cells]
+    assert headers == ["#", "Priority measure", "Emphasis", "Where"]
+    first_row = [cell.text.strip() for cell in table.rows[1].cells]
+    assert first_row[0] == "1"
+    assert first_row[1] == result.priority_areas[0].heading
+
+
 def test_first_sentence_bold_only_for_multi_sentence_body_paragraphs(make_valid_result):
     result, evidence = make_valid_result
     doc, paragraphs = render(core_result(result), evidence)

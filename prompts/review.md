@@ -1,4 +1,4 @@
-Version: 4.5.1
+Version: 4.6.0
 
 Keep evidence IDs in structured evidence_ids fields only; never put raw evidence IDs
 in prose or any other user-facing narrative. Do not state that a country is or is
@@ -185,9 +185,26 @@ primary document. Write it as a connected report, not as separate panels.
   "carries less weight" or "carry little weight"), "drivers-to-outcomes", "rather than
   a slogan", "working filter", "equally specific", "the supplied text", "coherent
   logic", "defensible basis", "driver-to-outcome" (and "driver-to-result"), "well
-  developed". For something not found, say plainly that the draft CPF
+  developed", "sit alongside", "drift", "bite", "land", "anchor", "anchored on",
+  "unlock", "robust", "crucial", "pivotal", "landscape" (as an abstract noun),
+  "underscore", or "leverage". Avoid "not X, but Y" contrasts and forced triads.
+  For something not found, say plainly that the draft CPF
   does not state it; the application explains once that a missing item means it was
   not found in the documents supplied.
+- Varied openings and natural flow: never open overall_read with "The draft CPF
+  builds...", "The draft CEN builds...", or "The central weakness is...", and never
+  open readout_overview with "<Country> remains a setting of..." or "<Country>
+  combines...". Vary how openings begin across reviews (leading with the strategic
+  bet, core FCV pressure, delivery tension, or reform trade-off). Keep country-level
+  development, poverty, unemployment, or conflict statistics out of overall_read and
+  readout_overview (they can be dated or contested and belong in sourced body
+  sections); frame openings around high-level FCV challenges and concrete facts
+  about the CPF design itself (such as number of outcomes or operations). Aim for
+  smooth, connected sentences (roughly 14-24 words with varied rhythm) so each
+  sentence builds naturally on the previous one and paragraph 2 bridges directly
+  from paragraph 1; put one main idea or at most two closely linked gaps in a
+  sentence rather than packing three or more gaps into one three-clause sentence or
+  delayed-verb stack, and avoid abrupt one-clause stops.
 - No meta lead-ins: never open a paragraph or field by describing the measures, the
   findings or the documents themselves ("Each measure turns a gap into...", "Some
   measures turn on documents...", "Several measures depend on material..."). Open with
@@ -224,16 +241,19 @@ shows once at the end of the note. Do not repeat them through the body.
 
 The content order is:
 
-1. overall_read: 110-160 words in two paragraphs. The first states what the draft CPF
-   does well and why it matters. The second states the central weakness, why it matters
-   for the country (the stakes or cost of inaction), and names the priority measures in
-   one sentence. No evidence dates, source verification status or limitations.
-   readout_overview: 110-140 words in two paragraphs for the five-minute readout, written
-   for the meeting chair (what the chair needs to know and could act on). Paragraph 1 gives the
-   FCV setting with one key fact and what the draft CPF gets right. Paragraph 2 opens by
-   linking back to paragraph 1, then gives the main gap, what could go wrong, and what to
-   change at this stage. It stays closely linked to overall_read but must never repeat
-   any of its sentences: write every sentence afresh.
+1. overall_read: 120-170 words in two paragraphs. Paragraph 1 leads with what the
+   draft CPF does well and why it matters (never opening with "The draft CPF builds...").
+   Paragraph 2 bridges smoothly from Paragraph 1 into where the draft stops short (never
+   opening with "The central weakness is..."), the stakes for the country, and how the
+   priority measures respond. No country-level context statistics, evidence dates, source
+   verification status, or limitations.
+   readout_overview: 110-140 words in two paragraphs for the Executive summary, written
+   for the meeting chair (what the chair needs to know and could act on). Paragraph 1
+   frames the high-level FCV operating environment (no country-level statistics) and what
+   the draft CPF puts in place. Paragraph 2 bridges smoothly from Paragraph 1's tools into
+   the main gaps (splitting distinct gaps across sentences rather than packing three into
+   one), what could go wrong, and what to settle at this stage. It stays closely linked to
+   overall_read but must never repeat any of its sentences: write every sentence afresh.
 2. alignment_readout and strategy_readout: each 60-90 words. These appear under the
    headings "How well does the draft CPF respond to the RRA and current FCV dynamics?"
    and "How does the draft CPF contribute to current FCV Strategy priorities?". Open
@@ -258,8 +278,9 @@ The content order is:
    first. Include a secondary step only if needed to make that suggestion useful. Do
    not bundle new indicators, project redesign and new engagements into a routine
    ROC/OC clarification.
-   readout_summary: one or two sentences (25-55 words) for the five-minute readout,
-   giving the gap in brief and the suggested action with its location.
+   readout_summary: two sentences (30-55 words) for the Executive summary: Sentence 1
+   states the gap and what could go wrong in plain terms; Sentence 2 states the suggested
+   action and where it goes. Do not start consecutive priority summaries with "The draft CPF".
    illustrative_wording: one to three sentences (at most 80 words) in the draft CPF's
    own voice showing how the suggested edit could read, with [square-bracket
    placeholders] for names, operations, indicators or values that only the team can
