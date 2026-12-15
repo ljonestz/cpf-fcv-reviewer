@@ -1,5 +1,9 @@
 # Project status
 
+## 2026-12-15 Merged Posit pilot readiness to `main` (`89e9264`) and updated ITS handover
+
+Merged `feat/posit-pilot-readiness` (through `3a5446e`, including prompt `4.6.1`, Executive summary and Detailed note alignment with the FCV Project Screener, DOCX heading propagation, stage/`Where` label guards, plain-language upload descriptions, and aligned `tests/test_report_restructure.py`) into `main` via PR #56 (`89e9264`). Full Linux CI suite passed (`2,014` tests). Updated ITS handover targeting `main`: `docs/handover/20261215_ITS-handover.md`.
+
 ## 2026-12-07 Upload limits and December ITS handover (`f19f61d`)
 
 Live Posit release `f19f61d` (`/health` ok). Package uploads are capped at 10 documents
