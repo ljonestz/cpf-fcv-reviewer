@@ -30,7 +30,7 @@ def test_review_prompt_sets_reader_voice_and_report_flow():
 
 def test_review_prompt_requests_readout_summary_and_illustrative_wording():
     prompt = _normalized("review")
-    assert "readout_summary: one or two sentences" in prompt
+    assert "readout_summary: two sentences (30-55 words)" in prompt
     assert "illustrative_wording: one to three sentences" in prompt
     assert "[square-bracket placeholders]" in prompt
     assert "Leave it empty when sensitivity is withhold" in prompt
