@@ -72,6 +72,25 @@ def test_docx_segments_retain_heading_and_table_locator():
     assert table.element == "table 1 row 2"
 
 
+def test_docx_bold_normal_headings_propagate_while_figure_captions_do_not():
+    document = Document()
+    h = document.add_paragraph()
+    h.add_run("Financing and monitoring").bold = True
+    document.add_paragraph("Risk ratings remain Moderate.")
+    fig = document.add_paragraph()
+    fig.add_run("Figure 1: CPF Outcomes").bold = True
+    document.add_paragraph("Body continues under Financing and monitoring.")
+    stream = BytesIO()
+    document.save(stream)
+
+    extracted = extract_docx_bytes(stream.getvalue(), "CPF.docx")
+    risk_para = next(item for item in extracted.segments if "Moderate" in item.text)
+    body_para = next(item for item in extracted.segments if "Body continues" in item.text)
+
+    assert risk_para.heading == "Financing and monitoring"
+    assert body_para.heading == "Financing and monitoring"
+
+
 def test_detector_docx_segment_budget_stops_element_expansion():
     with pytest.raises(ExtractionLimitExceeded):
         extract_docx_bytes(make_docx(), "CPF.docx", max_segments=2)

@@ -115,10 +115,26 @@ def diagnostic_provenance(document: ExtractedDocument) -> DiagnosticProvenance:
     )
 
 
+def _most_recent(matches: list[UploadedDiagnostic]) -> UploadedDiagnostic:
+    """Prefer an RRA over an equivalent, then the latest established cover date.
+
+    Undated candidates rank below dated ones; ties keep upload order.
+    """
+    return min(
+        matches,
+        key=lambda item: (
+            item.kind != "rra",
+            -(item.publication_date.toordinal() if item.publication_date else 0),
+            item.source_index,
+        ),
+    )
+
+
 def identify_uploaded_diagnostic(
     documents: tuple[ExtractedDocument, ...],
     *,
     country: str,
+    prefer_most_recent: bool = False,
 ) -> UploadedDiagnostic | None:
     normalized_country = country.strip().casefold()
     if not normalized_country:
@@ -146,4 +162,8 @@ def identify_uploaded_diagnostic(
             )
         )
 
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) == 1:
+        return matches[0]
+    if matches and prefer_most_recent:
+        return _most_recent(matches)
+    return None

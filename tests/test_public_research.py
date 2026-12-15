@@ -920,16 +920,16 @@ def test_research_contract_caps_sources_findings_and_bundle_size():
             url=f"https://www.reuters.com/source-{index}",
             published_at=date(2026, 8, 1),
         )
-        for index in range(4)
+        for index in range(9)
     )
 
     with pytest.raises(ValidationError):
         public_research.SearchArtifact(narrative="Bounded.", sources=sources)
     with pytest.raises(ValidationError):
-        public_research.SearchArtifact(narrative="x" * 6_001, sources=sources[:1])
+        public_research.SearchArtifact(narrative="x" * 12_001, sources=sources[:1])
     with pytest.raises(ValidationError):
         public_research.ResearchClaimBatch(
-            claims=tuple(_claim(f"claim-{index}") for index in range(7))
+            claims=tuple(_claim(f"claim-{index}") for index in range(13))
         )
 
 
@@ -942,7 +942,7 @@ def test_search_artifact_caps_complete_serialized_source_bundle():
     )
 
     with pytest.raises(ValidationError):
-        public_research.SearchArtifact(narrative="C" * 5_000, sources=(source,))
+        public_research.SearchArtifact(narrative="C" * 10_500, sources=(source,))
 
 
 def test_oversized_cited_excerpt_is_not_retained():
@@ -1863,7 +1863,7 @@ def test_extraction_fails_closed_instead_of_cutting_an_oversized_bundle():
         },
         {
             "type": "text",
-            "text": "C" * 5_000,
+            "text": "C" * 11_000,
             "citations": [
                 {
                     "type": "web_search_result_location",
@@ -2807,7 +2807,7 @@ def test_overflow_source_remains_available_for_local_qualification():
             "url": f"https://www.reuters.com/world/africa/somalia-{index}/",
             "published_at": "2026-08-30",
         }
-        for index in range(4)
+        for index in range(10)
     )
     blocks = [
         {
@@ -2818,7 +2818,7 @@ def test_overflow_source_remains_available_for_local_qualification():
     for index, source in enumerate(sources):
         quote = (
             "Political violence increased in Somalia."
-            if index == 3
+            if index == 9
             else f"Somalia population estimate {index} was revised."
         )
         blocks.append(
@@ -2845,8 +2845,8 @@ def test_overflow_source_remains_available_for_local_qualification():
     )
 
     assert len(artifact.sources) == public_research.MAX_RETAINED_SOURCES
-    assert len(segments) == 4
-    assert len(claims) == 4
+    assert len(segments) == 10
+    assert len(claims) == 10
     assert claims[-1].supporting_quote == "Political violence increased in Somalia."
 
 
@@ -2927,7 +2927,7 @@ def test_broad_discovery_prioritizes_approved_sources_before_normalization_limit
     assert len(artifact.sources) <= public_research.MAX_RETAINED_SOURCES
 
 
-@pytest.mark.parametrize("host", ["news.mongabay.com", "bti-project.org", "nation.africa"])
+@pytest.mark.parametrize("host", ["news.mongabay.com", "thecontinent.org", "nation.africa"])
 def test_model_assessed_source_outside_catalogue_retains_grounded_evidence(host):
     quote = "Local councils in Guinea are appointed by the ruling authorities."
     source = public_research.ResearchSource(
@@ -2998,3 +2998,78 @@ def test_grounded_multisentence_rights_reporting_survives_normalization_failure(
     assert len(claims) == 1
     assert claims[0].supporting_quote == quote
     assert claims[0].verification == "partially_verified"
+
+
+@pytest.mark.parametrize(
+    ("country", "text", "expected"),
+    [
+        ("Ethiopia", "Ethiopian forces clashed with Fano militia in Amhara.", True),
+        ("Somalia", "Somali officials announced a new security plan.", True),
+        ("Yemen", "Yemeni authorities restricted aid flows to the north.", True),
+        ("Niger", "The Nigerien junta suspended the electoral calendar.", True),
+        ("Niger", "The Nigerian army launched an operation in the northeast.", False),
+        ("Guinea", "Bissau-Guinean soldiers crossed the border near Gabu.", False),
+        ("Guinea", "Guinea-Bissau held talks with regional mediators.", False),
+        ("Guinea", "Equatorial Guinean authorities arrested opposition members.", False),
+        ("Guinea", "Guinean authorities postponed the referendum.", True),
+        ("Sudan", "South Sudanese refugees reached the border camp.", False),
+        ("Sudan", "Sudanese army units advanced in Omdurman.", True),
+    ],
+)
+def test_country_check_accepts_demonyms_and_rejects_neighbours(country, text, expected):
+    assert public_research._text_mentions_country(text, country) is expected
+
+
+def test_ambiguous_demonyms_are_not_in_table():
+    from cpf_fcv_reviewer.country_detection import DEMONYMS
+
+    flat = {form.casefold() for forms in DEMONYMS.values() for form in forms}
+    assert "congolese" not in flat
+
+
+def test_retention_caps_raised_for_pilot():
+    assert public_research.MAX_RETAINED_SOURCES == 8
+    assert public_research.MAX_RETAINED_FINDINGS == 12
+    assert public_research.MAX_SOURCE_BUNDLE_CHARACTERS == 12_000
+
+
+def _meta_values(html):
+    parser = public_research._PublicationMetadataParser()
+    parser.feed(html)
+    return parser.values
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["date", "pubdate", "publishdate", "DC.date", "article:published_time"],
+)
+def test_publication_date_read_from_meta_variants(label):
+    attr = "property" if label.startswith("article:") else "name"
+    html = f'<html><head><meta {attr}="{label}" content="2026-03-02"></head></html>'
+    assert _meta_values(html) == ["2026-03-02"]
+
+
+def test_publication_date_read_from_json_ld():
+    html = (
+        '<script type="application/ld+json">'
+        '{"@type":"NewsArticle","datePublished":"2026-02-11T08:00:00Z"}</script>'
+    )
+    assert _meta_values(html) == ["2026-02-11T08:00:00Z"]
+
+
+def test_publication_date_time_element_is_fallback_only():
+    only_time = '<p>Posted <time datetime="2026-01-05">5 Jan</time></p>'
+    assert _meta_values(only_time) == ["2026-01-05"]
+    two_times = (
+        '<time datetime="2026-01-05">a</time><time datetime="2025-06-01">related</time>'
+    )
+    assert _meta_values(two_times) == ["2026-01-05"]
+    with_meta = (
+        '<meta name="date" content="2026-03-02"><time datetime="2025-06-01">x</time>'
+    )
+    assert _meta_values(with_meta) == ["2026-03-02"]
+    itemprop = (
+        '<time datetime="2025-06-01">r</time>'
+        '<time itemprop="datePublished" datetime="2026-01-05">p</time>'
+    )
+    assert _meta_values(itemprop) == ["2026-01-05"]

@@ -804,3 +804,16 @@ def test_verification_defaults_to_unverified():
         source_url="https://www.crisisgroup.org/guinea-b",
     )
     assert item.verification == "unverified"
+
+
+def test_run_metadata_research_diagnostics_is_optional_and_roundtrips():
+    assert RunMetadata(**_run_metadata_values()).research_diagnostics is None
+    diagnostics = {
+        "reason": "insufficient_coverage",
+        "route": "research_document_led",
+        "attempts": 1,
+        "counts": {"source_candidates": 0},
+    }
+    metadata = RunMetadata(**_run_metadata_values(research_diagnostics=diagnostics))
+    reloaded = RunMetadata.model_validate(metadata.model_dump(mode="json"))
+    assert reloaded.research_diagnostics == diagnostics

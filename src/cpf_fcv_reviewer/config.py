@@ -6,8 +6,30 @@ from numbers import Real
 from unicodedata import category
 
 DEFAULT_REVIEW_MODEL_ID = "claude-opus-5-5"
+# Set per deployment; the internal gateway address is not kept in the repository.
+DEFAULT_MAI_BASE_URL = ""
+DEFAULT_MAI_MODEL_ID = "us.anthropic.claude-sonnet-4-6"
+DEFAULT_MAI_GEMINI_MODEL_ID = "gemini-3.8-flash"
 # The Render starter instance has 512 MB of memory; raise this only with the plan.
 MAX_UPLOAD_BYTES = 80 * 1024 * 1024
+_SUPPORTED_MODEL_PROVIDERS = frozenset({"anthropic", "mai_posit"})
+_SUPPORTED_RESEARCH_PROVIDERS = frozenset({"anthropic", "mai_google", "institutional"})
+
+
+def _validate_ascii_config(value: object, *, name: str, allow_empty: bool = False) -> str:
+    if value is None:
+        trimmed = ""
+    elif not isinstance(value, str):
+        raise ValueError(f"{name} must be a string.")
+    else:
+        trimmed = value.strip()
+    if not trimmed:
+        if allow_empty:
+            return ""
+        raise ValueError(f"{name} must be a nonblank string.")
+    if not trimmed.isascii() or any(ord(ch) < 32 or ord(ch) == 127 for ch in trimmed):
+        raise ValueError(f"{name} contains invalid characters.")
+    return trimmed
 
 
 def _environment_bool(name: str, *, use_environment: bool = True) -> bool:
@@ -53,6 +75,25 @@ def build_config(
         "ANTHROPIC_REVIEW_MODEL_ID": environment(
             "ANTHROPIC_REVIEW_MODEL_ID", DEFAULT_REVIEW_MODEL_ID
         ),
+        "MODEL_PROVIDER": environment("MODEL_PROVIDER", "anthropic"),
+        "RESEARCH_PROVIDER": environment("RESEARCH_PROVIDER", ""),
+        "MAI_BASE_URL": environment("MAI_BASE_URL", DEFAULT_MAI_BASE_URL),
+        "MAI_OAUTH_INTEGRATION_GUID": environment("MAI_OAUTH_INTEGRATION_GUID", ""),
+        "MAI_REVIEW_MODEL_ID": environment("MAI_REVIEW_MODEL_ID", DEFAULT_MAI_MODEL_ID),
+        "MAI_MODEL_ID": environment("MAI_MODEL_ID", DEFAULT_MAI_MODEL_ID),
+        "MAI_GEMINI_MODEL_ID": environment(
+            "MAI_GEMINI_MODEL_ID", DEFAULT_MAI_GEMINI_MODEL_ID
+        ),
+        "MAI_TEAM_NAME": environment("MAI_TEAM_NAME", ""),
+        "MAI_SOURCE_TYPE": environment("MAI_SOURCE_TYPE", "job"),
+        "POSIT_ENABLE_PROBE": _environment_bool(
+            "POSIT_ENABLE_PROBE",
+            use_environment=use_environment,
+        ),
+        "ENABLE_PEER_EMAIL_DRAFT": _environment_bool(
+            "ENABLE_PEER_EMAIL_DRAFT",
+            use_environment=use_environment,
+        ),
         "REGISTRY_BUNDLE_PATH": environment("REGISTRY_BUNDLE_PATH", ""),
         "REGISTRY_BUNDLE_SHA256": environment("REGISTRY_BUNDLE_SHA256", ""),
         "ALLOW_SYNTHETIC_REGISTRY": False,
@@ -95,7 +136,12 @@ def build_config(
     if not isinstance(config["APP_ENV"], str) or not config["APP_ENV"].strip():
         raise ValueError("APP_ENV must be a nonblank string.")
     config["APP_ENV"] = config["APP_ENV"].strip().casefold()
-    for name in ("SMOKE_MODE", "ALLOW_VOLATILE_PROTOTYPE"):
+    for name in (
+        "SMOKE_MODE",
+        "ALLOW_VOLATILE_PROTOTYPE",
+        "POSIT_ENABLE_PROBE",
+        "ENABLE_PEER_EMAIL_DRAFT",
+    ):
         if type(config[name]) is not bool:
             raise ValueError(f"{name} must be a boolean.")
     if config["SMOKE_MODE"] and config["APP_ENV"] != "development":
@@ -137,6 +183,52 @@ def build_config(
         raise ValueError("RELIEFWEB_APP_NAME cannot contain control characters.")
     config["RELIEFWEB_APP_NAME"] = config["RELIEFWEB_APP_NAME"].strip()
     config["ANTHROPIC_API_KEY"] = config["ANTHROPIC_API_KEY"].strip()
-    if not config["TESTING"] and not config["ANTHROPIC_API_KEY"] and not config["SMOKE_MODE"]:
+    if not isinstance(config["MODEL_PROVIDER"], str) or not config["MODEL_PROVIDER"].strip():
+        raise ValueError("MODEL_PROVIDER must be a nonblank string.")
+    config["MODEL_PROVIDER"] = config["MODEL_PROVIDER"].strip().casefold()
+    if config["MODEL_PROVIDER"] not in _SUPPORTED_MODEL_PROVIDERS:
+        raise ValueError("MODEL_PROVIDER is unsupported.")
+    if config["RESEARCH_PROVIDER"] is None:
+        config["RESEARCH_PROVIDER"] = ""
+    elif not isinstance(config["RESEARCH_PROVIDER"], str):
+        raise ValueError("RESEARCH_PROVIDER must be a string.")
+    config["RESEARCH_PROVIDER"] = config["RESEARCH_PROVIDER"].strip().casefold()
+    if not config["RESEARCH_PROVIDER"]:
+        config["RESEARCH_PROVIDER"] = (
+            "mai_google" if config["MODEL_PROVIDER"] == "mai_posit" else "anthropic"
+        )
+    if config["RESEARCH_PROVIDER"] not in _SUPPORTED_RESEARCH_PROVIDERS:
+        raise ValueError("RESEARCH_PROVIDER is unsupported.")
+    config["MAI_BASE_URL"] = _validate_ascii_config(
+        config["MAI_BASE_URL"], name="MAI_BASE_URL", allow_empty=True
+    ).rstrip("/")
+    if config["MAI_BASE_URL"] and not config["MAI_BASE_URL"].startswith("https://"):
+        raise ValueError("MAI_BASE_URL must be an https URL.")
+    config["MAI_OAUTH_INTEGRATION_GUID"] = _validate_ascii_config(
+        config["MAI_OAUTH_INTEGRATION_GUID"],
+        name="MAI_OAUTH_INTEGRATION_GUID",
+        allow_empty=True,
+    )
+    config["MAI_REVIEW_MODEL_ID"] = _validate_ascii_config(
+        config["MAI_REVIEW_MODEL_ID"], name="MAI_REVIEW_MODEL_ID"
+    )
+    config["MAI_MODEL_ID"] = _validate_ascii_config(
+        config["MAI_MODEL_ID"], name="MAI_MODEL_ID"
+    )
+    config["MAI_GEMINI_MODEL_ID"] = _validate_ascii_config(
+        config["MAI_GEMINI_MODEL_ID"], name="MAI_GEMINI_MODEL_ID"
+    )
+    config["MAI_TEAM_NAME"] = _validate_ascii_config(
+        config["MAI_TEAM_NAME"], name="MAI_TEAM_NAME", allow_empty=True
+    )
+    config["MAI_SOURCE_TYPE"] = _validate_ascii_config(
+        config["MAI_SOURCE_TYPE"], name="MAI_SOURCE_TYPE"
+    )
+    if (
+        not config["TESTING"]
+        and not config["SMOKE_MODE"]
+        and config["MODEL_PROVIDER"] == "anthropic"
+        and not config["ANTHROPIC_API_KEY"]
+    ):
         raise RuntimeError("ANTHROPIC_API_KEY is required outside tests.")
     return config

@@ -1,5 +1,349 @@
 # Project status
 
+## 2026-12-07 Upload limits and December ITS handover (`f19f61d`)
+
+Live Posit release `f19f61d` (`/health` ok). Package uploads are capped at 10 documents
+(was 40) and wider-context uploads at 10 (previously uncapped), enforced on the server
+(`package_document_count_exceeded`, new `context_document_count_exceeded`) and mirrored in
+the browser. Every upload box now states a document count and the 80 MB total appears once.
+Stale "How this tool works" text (collapsed annex, scorecard, two Word exports) was corrected.
+New ITS brief covering all changes since the October handover (`9a049c0`) and the move
+from Render to Posit: `docs/handover/20261207_ITS-handover.md`. Targeted suites (361 tests)
+pass; the page labels were checked live.
+
+## 2026-12-07 Independent review and hardening (`5434a7c`)
+
+The live Posit release is `5434a7c` (`/health` ok, `storage: volatile`, `queue: in_process`).
+An independent check of the 2026-12-06 handover found that the live build differed from the
+one recorded, that `response_to_comments` had not been tested with real earlier comments, and
+that volatile storage loses reviews on pod idle-out or cross-pod routing. Fixes deployed:
+browser-side restore of a lost review (download, assistant and refresh), one capped retry
+including schema failures, retry of streams cut mid-frame, a running heartbeat, `title_month`
+date basis, Word lead-sentence and XML-safety fixes, French neighbour-country names, WBG "DN"
+file names as earlier comments, hidden placeholder comment references, honest retention
+wording and assistant paragraph reflow. Posit idle timeout raised to 3600 s.
+
+Tests: full suite 2,008 passed, 1 skipped; targeted suites pass after the final two commits.
+Paid runs 17 and 18 (Benin `response_to_comments` with a real decision note; Somalia
+`decision_review`) completed with Word export, assistant and refresh restoration. Record:
+`docs/validation/2026-12-07-independent-review-and-hardening.md`.
+
+Next actions (owner or ITS): managed database for review state; Posit admin to allow
+`min_processes` of at least 1; production mAI quota; InfoSec sign-off for Confidential
+documents, SSO ownership, CSRF and egress controls; feedback and monitoring; French input
+test; `RELIEFWEB_APP_NAME`.
+
+## 2026-12-06 Pilot hardening, red-team audit fixes, and all-stage live validation (`469d95c`)
+
+The live Posit Connect reference site is now `469d95c` (`/health` ok, `storage: volatile`, `queue: in_process`), with all six review stages verified end-to-end in the live browser (16 cumulative paid pilot runs; see `docs/validation/2026-12-06-hardening-and-all-stages-validation.md` and `docs/superpowers/plans/2026-12-06-cpf-production-readiness.md`):
+- **Wave 1 (`24ad0e3`):** Fixed `PersistentAssessmentWorker` stale-reclaim default (`1200s`), added SQLite `busy_timeout=30000` and configurable `CPF_SQLITE_JOURNAL_MODE`, switched Posit Connect to per-pod volatile storage (eliminating the multi-pod SQLite WAL `HTTP 500` errors), added 1 automatic stream-incomplete retry plus a one-click `"Retry review"` button (`POST /api/reviews/<id>/retry-review`), filtered landing/listing URLs, added host-to-publisher cleanup, EN/FR title-date extraction, Benin/francophone country aliases and demonyms, persisted `digest_exclusions`, added Word Annex A `keep_with_next` orphan guard, and added the English-only intake scope note while keeping `"up to Confidential"`.
+- **Wave 2 red-team hardening (`469d95c`):** Removed raw exception text/tracebacks from `research_controller.py` and `routes.py` logs, added HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cache-Control: no-store` on `/api/*`, `X-Accel-Buffering: no` on SSE), guarded `source_url` against non-`http(s)` schemes in `contracts.py` and `app.js`, stripped XML control characters in `extraction.py` and `export_docx.py`, replaced `isinstance(..., SQLiteSessionStore)` in `app.py` with a persistent-store protocol check for ITS PostgreSQL, bounded `InProcessAssessmentQueue(max_workers=2)`, generalized `_publication_date_from_url()`, blocked generic CDN hosts, added SSE `[DONE]` guard and `_Observations` JSON salvage + retry, and added synchronous `400` validation for empty `cpf.filename` and unknown `review_stage`.
+- **Live verification (`24ad0e3` + `469d95c`):** Zero `HTTP 500` errors across all runs; all 6 stages verified live (`early_drafting`, `concept_review`, `decision_review`, `roc_oc`, `finalization`, `response_to_comments`). Benin upgraded to `research_primary` (49 -> 4 country mismatches, 6 clean Word pages); on `469d95c`, Niger upgraded from `0` sources (`malformed_response`) to `7` accepted sources, Guinea upgraded from `research_reduced` to `research_primary` (5 dated excerpts including `rfi.fr` `2026-06-05` from URL), `Cache-Control: no-store` and Follow-on Assistant streaming verified live.
+- **ITS handoff readiness:** Reference/testing site is ready for sharing and ITS handoff; remaining production items (managed PostgreSQL `SessionStore` with `FOR UPDATE SKIP LOCKED`, dedicated mAI Opus production client, InfoSec Confidential sign-off + SSO `owner_id`/CSRF/SSRF egress controls, in-app feedback widget, monitoring, and 2-specialist blind content review) are tracked in `docs/superpowers/plans/2026-12-06-cpf-production-readiness.md`.
+
+## 2026-12-05 Browser stage validation and header fix (`d49c825`)
+
+The live Posit release is now `d49c825` (`/health` ok, persistent storage and worker alive). Ten of ~15 authorized paid pilot runs are used (`concept_review` and `early_drafting` are now exercised end-to-end in the live browser; see `docs/validation/2026-12-05-browser-stage-validation.md`):
+- **CSS fix (`d49c825`):** Visual browser inspection on `b1184d5` caught `#save-session-reminder` squeezing `#result-title` into a 1-character vertical column inside `.result-header`. Fixed with `flex-wrap: wrap` and a full-row rule for `.save-session-reminder`, plus a regression test (`53 passed` on `tests/test_frontend_accessibility.py` and `tests/test_smoke_mode.py`), then re-verified on `d49c825` via free Somalia browser import, Basis filter check, reload restoration, and Word export.
+- **Stage validation:** Ethiopia (`concept_review`) completed end-to-end in the browser including Follow-on Assistant streaming and SQLite page-reload restoration of both the review and conversation; Niger (`early_drafting`, five-pager + RRA) failed mid-stream in `review` (`mai_posit_incomplete` / `MaiPositUnavailable` -> `review_failed`); Benin (`early_drafting`, five-pager + Concept Note decision note) completed end-to-end in 270s. Both completed runs passed all `readout_overview`, priority-emphasis, stage-close, opener-variety, banned-phrase, Basis-dedupe, and Word export visual checks.
+- **Operational findings:**
+  - Three active API processes ran against the shared SQLite WAL file despite `max_processes: 1`; two logged `assessment_worker_claim_failed` (`DatabaseError`) and returned HTTP 500 when browser affinity cookies routed there. Needs a durable single-writer/external store decision before wider pilot traffic.
+  - Remaining owner-blocked items: `RELIEFWEB_APP_NAME` approval/env var and a French-language CPF package for French-input testing.
+
+## 2026-12-05 Live state at handover
+
+The live Posit release is `b1184d5`; `/health` returns ok, with persistent storage and the worker alive. Two more paid runs, Yemen (ROC/OC) and Somalia (Decision Review), completed on `192bc8c`; see `docs/validation/2026-12-05-yemen-somalia-live-runs.md`. Seven paid runs are used of the owner's budget of about 15. The pushed branch is `feat/posit-pilot-readiness`, and no PR has been opened yet.
+
+Next actions:
+- set `RELIEFWEB_APP_NAME`, which needs the owner's approved appname;
+- persist the digest exclusion reason;
+- map hosts to publisher names;
+- test concept_review and early_drafting;
+- test French input;
+- make storage survive redeploys.
+
+## 2026-12-04 Word export aligned with the FCV Project Screener
+
+At the owner's request, the Word note now matches the Project Screener's Word style. The changes:
+- a first-page navy banner with the screener mark, and a light running header;
+- the footer "AI-assisted output - verify before operational use" with Page X of Y;
+- Arial, numbered cyan section headings, and one amber caution panel that replaces the three caution paragraphs;
+- the model-note restatement is dropped, and only the fallback disclosure remains;
+- "Annex A. Basis and limitations" now starts on a new page.
+
+The website is unchanged. Posit is now the default for all tests and deploys, and Render is legacy only.
+
+## 2026-12-04 Niger and Benin live runs; Basis boundary dedupe
+
+Two more authorised paid runs on `ac8c72d` (Niger Decision Review, Benin ROC/OC, full packages) completed with Word saved. Openers, action-led titles and the stage close met the rules. The one defect: the model's "makes no determination" limitation repeated the boundary in Basis. It is now filtered in Word and on the website. Full suite: 1,945 passed, 1 skipped. Record: `docs/validation/2026-12-04-niger-benin-live-runs.md`. Pushed to GitHub as the squashed branch `feat/posit-pilot-readiness`, without the local history, which mentions internal hosts.
+
+## 2026-12-04 Follow-up fixes deployed (`ac8c72d`)
+
+After the live runs, the owner asked for the following, now deployed and confirmed by `/health`:
+- nuanced answer openers, with no repeated bare "Partly.";
+- action-led priority titles;
+- "driver-to-outcome" and "well developed" added to the banned phrases;
+- near-duplicate and absence-rule deduplication in Basis and limitations, the same in Word and on the website.
+
+Prompt 4.5.1. The full suite passed after the fix. No further paid run: the pipeline is unchanged.
+
+## 2026-12-04 Supervised-pilot readiness changes (deployed as `07fd2a3`; see the live-run record)
+
+Branch `feat/report-restructure`, head after this entry. Plan: `docs/superpowers/plans/2026-12-04-cpf-pilot-readiness.md`.
+The changes come from the Project Screener readout redesign, a Copilot review of six December renders, and owner decisions.
+
+- **Output** (prompt 4.5.0, repair 3.4.0):
+  - five-minute readout summary (`readout_overview`), separate from `overall_read`;
+  - "Raise at the [stage]" / "Consider" priority labels, at most two "Raise";
+  - a cap of four priorities;
+  - stage-aware closes (`before_review`, `review_close`);
+  - the caution box's first-pass line;
+  - Basis and limitations in six parts, with the absence rule;
+  - a cited-sources-only list;
+  - country-named Fit heading;
+  - prose rules.
+- **Research:**
+  - country demonyms, with neighbour guards;
+  - up to 8 sources and 12 findings, with a 12,000-character bundle;
+  - publication-date meta tags;
+  - preferred sources named in the searches;
+  - one low-yield retry;
+  - `metadata.research_diagnostics` (reason and counts);
+  - a verify list in place of the model-knowledge narrative.
+- **Platform:**
+  - two concurrent reviews, with the queue position shown;
+  - `model_capacity` fail-closed when the fallback model is also limited;
+  - Posit upload wording, up to Confidential;
+  - a save-session reminder.
+- **Verification:**
+  - full provider-free suite: 1,942 passed, 1 skipped (gunicorn unavailable on Windows);
+  - the ruff count did not increase;
+  - `git diff --check` clean;
+  - synthetic smoke exports and renders inspected for ROC/OC and Decision Review.
+- **Next:**
+  1. Owner deploys to Posit.
+  2. Owner sets access to all logged-in users and checks `RELIEFWEB_APP_NAME`.
+  3. Three authorised paid runs: Guinea (ROC/OC), Ethiopia (Decision Review) and Burkina Faso, two of them concurrent.
+  4. Squashed push to GitHub, so the internal gateway address in earlier commits is not published.
+- **Open items:**
+  - the stage horizons are provisional, pending confirmation from the FCV Department;
+  - the Opus DEV quota is limited, with a disclosed Sonnet fallback;
+  - a redeploy may clear open reviews.
+
+## 2026-12-03 (later) RRA selection, mode label and durable storage on Posit
+Commit `f838485` is live on the internal Posit app; `4397559` follows (no runtime change).
+- Two uploaded RRAs no longer cancel each other out: the context slot maps the RRA with
+  the latest established cover date and keeps the others as thematic context (Yemen ran
+  in limited-framing mode for this reason). Package-slot ambiguity still fails closed.
+- Prompt 4.4.2 keeps the limited-framing mode label out of the Fit answer; website and
+  Word also strip a leading label. Basis and limitations carries the disclosure.
+- Posit now uses the SQLite session store (`PERSISTENCE_PATH`, relative to the bundle
+  directory). `/health` reports `storage: persistent` and the persistent worker alive. An
+  imported session survived idle pod eviction and was returned by 8 of 8 cookie-less
+  requests while several pods ran, so the file is shared across pods. Limits: state is
+  probably lost on each redeploy (new bundle directory, not yet tested), and SQLite WAL on
+  shared network storage is not designed for concurrent writers on several pods.
+- The internal mAI gateway address and team name are no longer defaults in code; they
+  come from the deployment environment. Earlier unpushed commits still contain them.
+- 1,893 provider-free tests passed, 1 skipped. No new model-backed run on this release.
+
+Next: decide how to push (squashed branch recommended); widen the ACL to the pilot group
+when named; seek a production mAI client ID; test persistence across a redeploy.
+
+## 2026-12-03 Report restructure on the internal Posit build
+Branch `feat/report-restructure` (unpushed), latest commit `f875d57`, deployed to the
+internal Posit app. The Word report and website now read as one connected report
+(prompt 4.4.1: reader voice, caveats once in Basis and limitations, numbered prose
+measures with illustrative wording; five-minute readout website-only; `?view=summary`
+returns 400). Review and repair calls use Bedrock converse-stream to avoid a gateway
+time limit near 240 seconds. DOCX package documents now use a paragraph-sized segment
+budget. Five of seven corpus cases completed live on `40fdab7`; see
+`docs/validation/2026-12-03-report-restructure-live-corpus.md`.
+
+Next: after the mAI Opus quota resets, rerun Guinea (verify 4.4.1), Benin and Burkina
+Faso; render website screenshots once a browser connection is available; then decide on
+pushing and merging into `feat/posit-connect-enterprise-migration`.
+
+## 2026-10-14 ITS handover brief
+
+Prepared a dated point-by-point handover in the style of the owner's Project
+Screener handover. It documents the four findings, stage-sensitive advice,
+prose-led summaries, comments and query simplification, section references,
+comments-before-annex exports and labelled fallback. It separates application
+changes from edited example wording and records the remaining hosted model,
+access/storage and coordinator acceptance work. Application code is unchanged;
+PR 55 remains draft and nothing was deployed. See the
+[handover source](handover/20261014_ITS-handover.md). The new local Word copy,
+20261014_CPF-ITS-handover.docx, follows the Project Screener brief style; all four
+rendered pages and its native heading/link structure were inspected. No model call
+was made, and the reference document was preserved.
+
+## 2026-10-14 Reviewed brief presentation
+
+Application 9a049c0 reflects the owner's edited brief: priority explanations precede
+short summary responses, full recommendations remain in the detailed view, and
+traceability is grouped below draft comments. Both note downloads now include the
+current comments before their annex, preserving edited/fallback/stale state.
+Section-based references are preferred in the review/comments prompts.
+
+All 1,821 provider-free Linux CI tests passed after correcting a legacy rendering
+regression and a stale prompt-version expectation. Fresh Edge smoke verified
+summary/detail links, comments, annex order, refresh, mobile fit and downloads.
+The revised colleague Word copies were paginated and inspected: 8 summary pages
+and 11 detailed pages. Original files and non-body Word package parts were
+preserved. The saved assessment expired during this task; no model call occurred.
+PR 55 remains draft, with no merge or deployment. See the
+[reviewed-brief record](validation/2026-10-14-reviewed-brief-layout.md).
+
+## 2026-10-13 Colleague feedback Word copies
+
+The owner accepted the generated narrative/layout and requested small changes for
+colleague feedback. Two dated Word copies now use descriptive section references,
+move traceability into an end annex and append the same unsigned review comments.
+All 19 rendered pages were inspected; structure/reference checks passed. The files
+are local, ignored copies in the main repository folder. Application exports and
+prompts are unchanged; there was no new model call or deployment. See the
+[Word-copy record](validation/2026-10-13-colleague-word-copies.md).
+
+## 2026-10-13 Comments fallback verified
+
+The owner approved a labelled fallback when optional comments synthesis fails.
+The API now assembles an editable draft from the validated priority rationale and
+actions, retaining all qualifications and the selected order, with no extra model
+call. The browser and comments export label its origin. Saved coordinator wording
+takes precedence; the assessment and original safe failure diagnostic are unchanged.
+Empty or oversized fallback content is not silently truncated.
+
+Verification: 95 focused tests plus the text-budget edge test passed; targeted Ruff
+and diff checks passed. A deliberately failing provider-free Edge flow verified
+label, export, refresh and replacement wording. Screenshots inspected under
+`output/playwright/20261013-fallback-qa/` (ignored). This mitigates unavailable
+comments; it does not recover the earlier discarded rejection reason. Application
+commit 988db71 passed all 1,813 Linux CI tests. Word rendering attempts did not yield
+a complete runnable renderer; no page images were produced, so pagination remains
+unverified. No deployment or additional paid run occurred. PR 55 stays draft.
+See the [fallback acceptance record](validation/2026-10-13-comments-fallback-acceptance.md).
+
+## 2026-10-13 Fresh output accepted for supervised pilot review
+
+One newly authorized assessment on b75719c completed its note and default comments.
+The four findings are developed and readable, annex-dependent actions are locally
+qualified, and the unsigned comments are 653 words without tailoring. Screenshots,
+refresh, mobile layout and Word structure passed inspection. The output is usable
+as a coordinator first draft; no more structural redesign is recommended. Full
+production sign-off still requires Word pagination acceptance and a decision on
+the earlier unexplained intermittent comments failure. Current evidence remains
+limited. No merge/deployment or application change in this check. See the
+[fresh output review](validation/2026-10-13-final-output-review.md).
+
+## 2026-10-13 Section explanations
+
+Added the approved short explanations beneath all four review-question headings
+in both browser views and both Word note exports. The If/Then heading now reads
+"Adapting to changing conditions"; internal question IDs and generated findings
+are unchanged. Explanations are fixed presentation text, not another model call.
+
+Verification: 51 focused presentation/export tests passed, targeted Ruff and diff
+checks passed. A read-only Edge check of the retained Guinea assessment confirmed
+four explanations in both views; summary/detail screenshots were inspected. Saved
+previews are `output/playwright/20261013-explanations-summary.png` and
+`output/playwright/20261013-explanations-detailed.png` (ignored). No paid calls or
+deployment. Existing comments reliability/content acceptance and Word pagination
+limits below remain open; native rendering was not retried without a changed setup.
+
+## 2026-10-13 Generated output acceptance remains blocked
+
+Two local assessments on cfe48fa produced clearer four-question notes. One produced
+829-word default comments; the other failed its comments step while retaining the
+validated note. Annex caveats were not consistently attached to recommendations.
+The extra submission exceeded the remaining one-run allowance; the owner was told,
+and all further paid calls stopped. Prompt follow-up and safe failure diagnostics
+passed 75 focused tests but have not had another generated-output check. Word
+pagination remains unverified. PR 55 stays draft; nothing is deployed. See the
+[acceptance record](validation/2026-10-13-generated-output-acceptance.md).
+
+## 2026-10-13 Output quality revision in validation
+
+The owner rejected the earlier Guinea output as insufficiently readable and
+analytically developed. Earlier rollout-readiness language below is superseded.
+The four questions now carry the detailed assessment and have separate concise
+summary fields. Conditional adaptation is assessed wherever it appears in the CPF;
+when materially missing, the prompt asks for grounded proposed scenarios and
+corresponding adjustments. Browser/Word paragraphs preserve authored arguments,
+recommendations use full-width sections, and the query has no example links or
+duplicated comments above its input. Generated-content acceptance remains pending.
+No additional paid assessment or deployment has been performed.
+
+## 2026-10-13 Rollout candidate: coordinator review comments
+
+[PR #55](https://github.com/ljonestz/cpf-fcv-reviewer/pull/55) now has the final light
+workflow: **Draft review comments**, Copy only, automatic edit retention and a single
+prose query box with three small example prompts. There are no query dropdowns,
+assistant branding, optional feedback or separate correction box. The four findings,
+RRA/Strategy connection, central stage calibration and separate corporate processes
+remain. The specification was reconciled with these superseding choices.
+
+Analytical code `9e84d06` passed **1,796 local tests** (one Windows Gunicorn skip)
+and **1,797 Linux CI tests**. One paid public Guinea assessment completed after
+a bounded referral repair. One prose query condensed the comments from 1,358 to
+648 words and preserved evidence caveats; refresh and Word downloads worked. The
+second authorized paid assessment was not used. Final favicon/header fixes passed
+**80 focused tests** and GET-only restoration with no errors or new model calls.
+
+The candidate is not merged or deployed. Internal hosting/reference integration
+remains separate; public volatile-storage and reduced-research limits remain. Real-run
+Word pagination was not visually verified because local Word conversion could not
+start, although the exports passed structure/text checks. See the
+[quality record](validation/2026-10-13-coordinator-quality-acceptance.md).
+
+## 2026-10-12 Follow-up: simplified draft review comments
+
+The owner removed optional feedback and the separate correction box from the design.
+The output is now **Draft review comments**, with one Copy control and automatic
+wording retention. One prose query box is the shared entry point for comments tailoring, questions
+and explicit assessment updates. There are no follow-on dropdowns or assistant
+branding; three small example prompts only prefill the input. Tone, focus,
+condensation and elaboration suggestions prefill an editable request. Tailoring uses
+the latest draft, preserves the underlying findings, and retains completed responses;
+failed revisions leave the previous draft intact. Full assessment updates remain
+explicit and refresh the note and summary through the existing child-review pipeline.
+
+The website and Word notes share a CPF-specific adaptation of the Project Screener's
+"LLMs are not magic" caveat, including review-stage feasibility and OPCS/human checks.
+The Project Screener was read only. No deployment or paid model run was performed.
+See the [revision validation record](validation/2026-10-12-review-comments-simplification.md).
+
+
+## 2026-10-12 Candidate: coordinator review redesign
+
+The agreed [specification](../20261012_cpf-coordinator-redesign-spec.md) and
+[implementation plan](../20261012_cpf-coordinator-redesign-plan.md) are saved on
+`feat/coordinator-review-redesign`, based on refreshed `origin/main` at `a210b29`.
+The design adds four concise qualitative findings, stage-calibrated priorities,
+independent prior-comment follow-through, unsigned email drafting and optional
+feedback. PC14 and Envelope observations remain advisory and limited.
+Implementation is committed on the feature branch and tracked in
+[draft PR #55](https://github.com/ljonestz/cpf-fcv-reviewer/pull/55). New reviews use
+schema/rubric version 2 and the four concise findings, compact RRA/Strategy links,
+stage-specific recommendation destinations and proposed/overridden contextual framing.
+The generated email is unsigned and can be saved, copied or downloaded. Correction
+reruns preserve wording and mark stale edits. Optional feedback shares the existing
+review lifetime and stays out of analytical evidence.
+
+The full provider-free suite passed **1,777 tests**, with one Windows Gunicorn skip.
+The final layout-only change passed **35 export/presentation tests**. Synthetic Edge
+QA passed email save/refresh, unsaved-edit preservation, correction/stale handling,
+optional feedback, mobile layout and all three Word downloads. Native Word rendering
+and inspection covered all four pages of the final synthetic exports, including
+actual earlier-comment follow-through. Independent review issues were reproduced and
+fixed. No new Ruff issues were introduced; six existing findings remain in touched
+Python files. See the [validation record](validation/2026-10-12-coordinator-review-redesign.md).
+
+The candidate is not merged or deployed. No paid model calls, internal hosting or
+provider changes were made. Real-country drafting quality and approved internal
+style/reference integration still require acceptance. The live October 9 release
+and the separate Project Screener remain unchanged.
+
 ## 2026-10-09 Deployed: large-package coverage
 
 PR #52 merged as `e1eabcf` and live on Render (deploy `dep-db4f2t6q1p3s73a15o4g`). No-cost checks passed: `/health` reports release `e1eabcf`; the intake upload summary and the 40-document and package failure labels are served. No live paid assessment was run after deployment; the fourth local Guinea run is the quality evidence.

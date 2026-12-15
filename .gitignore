@@ -19,6 +19,7 @@ htmlcov/
 instance/
 tmp/
 output/playwright/
+output/posit-stage/
 *.log
 *.docx
 *.pdf

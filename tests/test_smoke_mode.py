@@ -479,7 +479,22 @@ def test_smoke_routes_complete_with_schema_for_every_review_stage(review_stage):
     assert response.status_code == 200
     payload = response.get_json()
     evidence_by_id = payload.pop("evidence_by_id")
-    result = ReviewResult.model_validate(payload)
+    result = ReviewResult.model_validate({
+        key: value for key, value in payload.items() if key in ReviewResult.model_fields
+    })
+    assert result.metadata.schema_version == "2.1.0"
+    assert all(f.summary.strip() for f in result.core_findings)
+    assert len(result.core_findings) == 4
+    assert result.corporate_checkpoints is not None
+    assert [note.category for note in result.cmu_downstream_notes] == [
+        "downstream_operations"
+    ]
+    assert result.readout_overview.count("\n\n") == 1
+    assert result.before_review is not None
+    assert result.before_review.for_review and result.before_review.after_approval
+    assert result.review_close.count("\n\n") == 2
+    assert result.priority_areas[0].emphasis == "raise"
+    assert payload["peer_email"] is None
     assert evidence_by_id
     assert result.metadata.review_stage == review_stage
     assert result.metadata.model_id == "deterministic-smoke"
@@ -522,7 +537,10 @@ def test_smoke_app_completes_full_pipeline_with_synthetic_rra_mapping():
     assert result_response.status_code == 200
     payload = result_response.get_json()
     evidence_by_id = payload.pop("evidence_by_id")
-    result = ReviewResult.model_validate(payload)
+    result = ReviewResult.model_validate({
+        key: value for key, value in payload.items() if key in ReviewResult.model_fields
+    })
+    assert len(result.core_findings) == 4
     assert result.metadata.diagnostic_mode.value == "rra_alignment"
     assert SMOKE_MARKER in result.overall_read
     assert any(

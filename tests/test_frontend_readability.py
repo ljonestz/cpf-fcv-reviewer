@@ -15,13 +15,12 @@ def test_detailed_readout_contracts_collapsible_accessible_sections_and_question
         "function splitNarrativeIntoChunks(value)",
         "function renderNarrative(value",
         "function renderDisclosure(label",
-        "function renderReadoutPanel(title, value, className)",
+        "function renderReadoutBlock(title, value)",
         "function appendAssessmentStanding(definitions, status, confidence)",
-        "How well does the CPF respond to the RRA and current FCV dynamics?",
-        "How does the CPF contribute to current FCV Strategy priorities?",
-        "renderReadoutPanel(",
-        "renderReadoutPanel(",
-        'renderDisclosure("Basis and important limitations", "basis-limitations-panel", list)',
+        "respond to the RRA and current FCV dynamics?",
+        "contribute to current FCV Strategy priorities?",
+        "renderReadoutBlock(",
+        'function renderBasisAndLimitations(result, number = "")',
     ):
         assert fragment in javascript
 
@@ -261,58 +260,32 @@ def test_detailed_readout_chunks_narrative_and_uses_native_disclosures():
         const view = hooks.renderDetailedAnalysis(result);
         const summary = hooks.renderFiveMinuteReadout(result);
         const summaryText = summary.textContent;
-        if (!(summaryText.indexOf("Overall assessment") < summaryText.indexOf("How well does the CPF respond") &&
-              summaryText.indexOf("How well does the CPF respond") < summaryText.indexOf("Strategy prose.") &&
-              summaryText.indexOf("Strategy prose.") < summaryText.indexOf("Priority measures"))) {
+        if (!(summaryText.indexOf("Overall assessment") < summaryText.indexOf("Priority measures"))) {
           throw Error("five-minute hierarchy is incorrect");
         }
-        if (!summaryText.includes("The inclusion gap is not yet explicit.") ||
-            !summaryText.includes("Name the inclusion response in the CPF.") ||
-            !summaryText.includes("The jobs gap needs a clearer response.") ||
-            !summaryText.includes("Clarify the jobs pathway and delivery roles.")) {
-          throw Error("priority summaries omitted their gap and response content");
+        const measureItems = findAll(summary, (item) => item?.tagName === "li");
+        if (measureItems.length !== 5) throw Error("five-minute readout did not list every priority measure");
+        const inclusionItem = measureItems.find((item) => item.textContent.includes("Inclusive services"));
+        if (!inclusionItem.textContent.includes("Name the inclusion response in the CPF.")) {
+          throw Error("priority measure fell back to the wrong summary text");
         }
-        const summaryPriorityCards = findAll(summary, (item) => item?.className === "priority-area");
-        if (summaryPriorityCards.length !== 3) throw Error("five-minute readout did not cap priority summaries at three cards");
-        const inclusionSummary = summaryPriorityCards.find((card) => card.textContent.includes("Inclusive services"));
-        const inclusionSummaryText = inclusionSummary?.textContent || "";
-        if (inclusionSummaryText.includes("FCV relevance.") ||
-            !inclusionSummaryText.includes("Unequal access can deepen fragility.")) {
-          throw Error("priority overview must embed relevance without a separate label");
+        const delivery = measureItems[0];
+        const expectedFallback = hooks.splitNarrativeIntoChunks(longNarrative).flat().slice(0, 2).join(" ");
+        if (!delivery.textContent.includes(expectedFallback) || delivery.textContent.includes(longNarrative)) {
+          throw Error("priority measure fallback must be the first two sentences of the action");
         }
-        const delivery = summaryPriorityCards[0];
-        const overview = delivery.children.find((item) => item.className === "priority-assessment");
-        const sentences = hooks.splitNarrativeIntoChunks(longNarrative).flat();
-        const expectedOverview = sentences.slice(0, 2)
-          .concat(sentences.slice(0, 1)).join(" ");
-        if (overview?.textContent !== expectedOverview || overview.children.length) {
-          throw Error("priority overview must be three plain-text sentences");
+        if (findAll(summary, (item) => item?.tagName === "a").length) {
+          throw Error("five-minute readout must not contain navigation links");
         }
-        const response = delivery.children.find((item) => item.className === "recommended-action");
-        if (!response?.textContent.includes(longNarrative) ||
-            findAll(response, (item) => item.tagName === "strong")
-              .some((item) => item.textContent !== "Recommended response. ")) {
-          throw Error("priority response must preserve the full action without bolding its prose");
+        if (summaryText.includes("Strategy prose.") || summaryText.includes("RRA prose.")) {
+          throw Error("five-minute readout must not render the analytical panels");
         }
         const detailedPriorityCards = findAll(view, (item) => item?.className === "priority-area");
         if (detailedPriorityCards.length !== 5) throw Error("detailed analysis did not retain all five priority areas");
         for (const title of ["Delivery pathway", "Inclusive services", "Jobs and livelihoods", "Climate finance", "Local partnerships"]) {
           if (!view.textContent.includes(title)) throw Error("detailed analysis omitted priority " + title);
         }
-        const summaryLinks = findAll(summary, (item) => item?.tagName === "a");
-        const linkNames = summaryLinks.map((link) => link.attributes?.["aria-label"] || "");
-        if (summaryLinks.length !== 3 || new Set(linkNames).size !== 3 || ["Delivery pathway", "Inclusive services", "Jobs and livelihoods"].some((title) => !linkNames.some((name) => name.includes(title)))) {
-          throw Error("priority summary links did not have unique accessible names");
-        }
-        const readoutPanels = findAll(summary, (item) => item?.className?.includes("readout-panel"));
-        if (readoutPanels.length !== 2 || readoutPanels.some((panel) => findAll(panel, (item) => item?.tagName === "a").length)) {
-          throw Error("analytical readout panels contained navigation links or were missing");
-        }
         const details = findAll(view, (item) => item?.tagName === "details");
-        const summaries = details.map((item) => item.children[0]?.textContent || "");
-        for (const label of ["Basis and important limitations"]) {
-          if (!summaries.includes(label)) throw Error(`missing accessible disclosure: ${label}`);
-        }
         for (const detail of details) {
           if (detail.children[0]?.tagName !== "summary") throw Error("details lacked a native summary");
         }
@@ -320,7 +293,7 @@ def test_detailed_readout_chunks_narrative_and_uses_native_disclosures():
         if (chunksInView.length < 6) throw Error("long narrative fields were not chunked");
         for (const chunk of chunksInView) {
           const strong = findAll(chunk, (item) => item?.tagName === "strong");
-          if (strong.length !== 1) throw Error("narrative chunk lacked one bold active sentence");
+          if (strong.length !== 0) throw Error("plain prose acquired arbitrary emphasis");
         }
         '''
     )

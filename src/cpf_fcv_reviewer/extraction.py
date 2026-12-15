@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -29,6 +30,10 @@ class DiagnosticCoverageUnavailable(ExtractionLimitExceeded):
 
 class PackageCoverageUnavailable(ExtractionLimitExceeded):
     """Raised when supplied package documents cannot be reviewed in full."""
+
+
+class ContextDocumentCountExceeded(PackageCoverageUnavailable):
+    """Too many wider-context documents were uploaded."""
 
 
 class PackageDocumentCountExceeded(PackageCoverageUnavailable):
@@ -106,6 +111,13 @@ def _distributed_page_indices(
     return prefix_indices + interior_indices + (last_index,)
 
 
+_XML_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _strip_xml_control_chars(text: str) -> str:
+    return _XML_ILLEGAL_CHARS_RE.sub("", text)
+
+
 def extract_pdf_bytes(
     data: bytes,
     name: str,
@@ -147,7 +159,7 @@ def extract_pdf_bytes(
                 if uncompressed_bytes > max_uncompressed_bytes:
                     raise ExtractionLimitExceeded("PDF stream budget exceeded.")
 
-        clean = (page.extract_text() or "").strip()
+        clean = _strip_xml_control_chars(page.extract_text() or "").strip()
         if not clean:
             warnings.append(f"page {page_number} extracted no text")
             continue
@@ -169,6 +181,18 @@ def extract_pdf_bytes(
             f"{PDF_SAMPLING_WARNING_SUFFIX}"
         )
     return ExtractedDocument(name, tuple(segments), tuple(warnings))
+
+
+def _is_docx_section_heading(paragraph: Paragraph, text: str) -> bool:
+    style_name = paragraph.style.name if paragraph.style else ""
+    if style_name.startswith(("Heading", "Title")):
+        return True
+    if not (3 <= len(text) <= 120):
+        return False
+    if text.endswith((".", ";", ",")) or text.lower().startswith(("figure ", "table ")):
+        return False
+    non_empty_runs = [run for run in paragraph.runs if run.text and run.text.strip()]
+    return bool(non_empty_runs) and all(run.bold for run in non_empty_runs)
 
 
 def extract_docx_bytes(
@@ -218,7 +242,7 @@ def extract_docx_bytes(
             text = paragraph.text.strip()
             if not text:
                 continue
-            if paragraph.style and paragraph.style.name.startswith("Heading"):
+            if _is_docx_section_heading(paragraph, text):
                 heading = text
             append_segment(
                 ExtractedSegment(

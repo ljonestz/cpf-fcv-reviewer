@@ -63,20 +63,12 @@ def readout_payload(readout: FcvReadout) -> dict[str, object]:
 
 
 def readout_caveat_limitation(readout: FcvReadout) -> str:
-    """A single, self-contained limitation entry that surfaces the readout with its caveat."""
-    themes = " ".join(
-        f"({index + 1}) {theme.strip()}"
-        for index, theme in enumerate(readout.key_themes)
-        if theme.strip()
+    """A self-contained limitation that lists conditions to verify, not a narrative."""
+    themes = [theme.strip() for theme in readout.key_themes if theme.strip()][:4]
+    text = (
+        "Current conditions could not be established from external sources for this run."
     )
-    parts = [
-        "Current FCV context below is an AI-generated readout from the model's own knowledge, "
-        "used because no external current sources could be established for this run; it is "
-        "indicative only and must be verified before use.",
-        readout.synthesis.strip(),
-    ]
     if themes:
-        parts.append(f"Key themes: {themes}")
-    if readout.as_of_note.strip():
-        parts.append(readout.as_of_note.strip())
-    return " ".join(parts)
+        numbered = " ".join(f"({index}) {theme}" for index, theme in enumerate(themes, 1))
+        text += f" Conditions to verify before the meeting: {numbered}"
+    return text

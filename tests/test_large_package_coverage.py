@@ -410,6 +410,7 @@ def test_frontend_explains_each_package_failure(code):
 
 def test_frontend_mirrors_server_upload_limits_before_submission():
     assert f"const PACKAGE_MAX_DOCUMENTS = {runtime.PACKAGE_MAX_DOCUMENTS};" in APP_JS
+    assert f"const CONTEXT_MAX_DOCUMENTS = {runtime.CONTEXT_MAX_DOCUMENTS};" in APP_JS
     assert "const UPLOAD_MAX_BYTES = 80 * 1024 * 1024;" in APP_JS
     assert "|| uploadLimitExceeded;" in APP_JS
     assert 'id="upload-summary"' in INDEX_HTML
@@ -665,3 +666,27 @@ def test_gateway_does_not_retry_invalid_requests(monkeypatch):
         gateway.generate(prompt_name="document_digest", payload={}, output_type=DocumentDigest)
     assert messages.calls == 1
     assert sleeps == []
+
+
+def test_two_rras_in_context_slot_map_the_most_recent():
+    # Yemen ROC regression: an RRA and its later update used to cancel each other out,
+    # silently dropping the review to limited-framing mode.
+    older = _text_document("Yemen RRA 2022.pdf", "Yemen Risk and Resilience Assessment.")
+    update = _text_document(
+        "Yemen RRA Update.pdf", "Yemen Risk and Resilience Assessment Update\nJune 2025"
+    )
+    context = {"package_documents": (), "context_documents": (older, update)}
+
+    identified = runtime._identify_uploaded_diagnostic(context, country="Yemen")
+
+    assert identified is not None
+    assert identified.name == "Yemen RRA Update.pdf"
+    assert identified.source_index == 1
+
+
+def test_package_slot_ambiguity_still_fails_closed():
+    plr = _text_document("PLR.pdf", "Guinea PLR citing the Risk and Resilience Assessment.")
+    rra = _text_document("Guinea RRA.pdf", "Guinea Risk and Resilience Assessment, June 2023.")
+    context = {"package_documents": (plr, rra), "context_documents": ()}
+
+    assert runtime._identify_uploaded_diagnostic(context, country="Guinea") is None

@@ -69,7 +69,7 @@ for (const id of [
   "#cpf", "#country", "#country-detection", "#submit-review", "#submit-correction", "#correction-text",
   "#assistant-card", "#assistant-conversation", "#assistant-form", "#assistant-input", "#assistant-send", "#assistant-status",
   "#assistant-suggestions",
-  "#export-docx", "#export-readout-docx", "#reset-review", "#process-dialog",
+  "#export-docx", "#reset-review", "#process-dialog",
   "#open-process-dialog", "#close-process-dialog",
   "#research-recovery", "#research-recovery-heading", "#research-recovery-message", "#retry-research",
   "#evidence-status", "#evidence-status-label", "#evidence-status-limitation", "#result-title", "#result-context",
@@ -188,12 +188,8 @@ def test_docx_download_fetches_blob_and_keeps_results_page_on_recoverable_errors
           if (blobs.length !== 1 || revokedUrls.length !== 1 || revokedUrls[0] !== "blob:cpf-1") {
             throw Error("successful download did not consume and revoke the response blob URL");
           }
-          await nodes["#export-readout-docx"].trigger("click");
-          const summaryLink = createdElements.filter((item) => item.tagName === "a").at(-1);
-          if (requests.at(-1) !== "/api/reviews/assessment-1/export.docx?view=summary" ||
-              summaryLink.download !== "CPF-FCV-Five-Minute-Readout.docx" ||
-              summaryLink.clicked !== 1) {
-            throw Error("five-minute download did not use its endpoint and filename");
+          if (requests.at(-1) !== "/api/reviews/assessment-1/export.docx") {
+            throw Error("the Word report did not request the detailed export endpoint");
           }
           const notices = find(nodes["#actions"], (item) => item?.className === "download-error");
           if (!notices[0].hidden || notices[0].textContent) {
@@ -252,13 +248,15 @@ def test_strategy_summary_uses_single_strategy_readout_prose_panel():
           await FakeSource.all[0].emit("run_complete");
           const summary = nodes["#summary-panel"];
           const summaryText = summary.textContent;
+          const detailedText = nodes["#detailed-panel"].textContent;
           const strategyQuestion = "How does the CPF contribute to current FCV Strategy priorities?";
           const strategyProse = "The CPF strategy readout explains the current FCV priorities.";
-          const questionIndex = summaryText.indexOf(strategyQuestion);
-          const proseIndex = summaryText.indexOf(strategyProse);
+          const questionIndex = detailedText.indexOf(strategyQuestion);
+          const proseIndex = detailedText.indexOf(strategyProse);
           if (questionIndex < 0 || proseIndex < questionIndex) {
-            throw Error("summary did not render the strategy prose panel");
+            throw Error("detailed tab did not render the strategy prose block");
           }
+          if (summaryText.includes(strategyProse)) throw Error("five-minute tab rendered the strategy panel");
           const strategyLabels = ["Anticipate better", "Differentiated approach", "One WBG approach to jobs", "Toolkit, partnerships, and staffing"];
           for (const label of strategyLabels) {
             if (summaryText.includes(label)) throw Error("summary rendered a detailed Strategy card: " + label);
@@ -270,23 +268,13 @@ def test_strategy_summary_uses_single_strategy_readout_prose_panel():
     assert completed.returncode == 0, completed.stderr
 
 
-def test_follow_on_assistant_restores_history_prefills_without_sending_and_streams_in_order():
+def test_query_restores_latest_answer_and_replaces_it_on_next_request():
     harness = textwrap.dedent(
         COMMON_HARNESS
         + r'''
-        const suggestions = [
-          node("button"), node("button"), node("button"), node("button"),
-        ];
-        const labels = [
-          "Draft a peer-review email", "Expand a priority measure",
-          "Clarify the assessment", "Summarise for management",
-        ];
-        suggestions.forEach((item, index) => {
-          item.dataset.assistantPrompt = labels[index] + " prompt";
-        });
-        const originalQuerySelectorAll = document.querySelectorAll;
-        document.querySelectorAll = (selector) => selector === "[data-assistant-suggestion]"
-          ? suggestions : originalQuerySelectorAll(selector);
+        const example = node("button");
+        example.dataset.assistantPrompt = "Expand a priority measure prompt";
+        document.querySelectorAll = selector => selector === "[data-assistant-prompt]" ? [example] : [];
         let postReader;
         let releaseSecondChunk;
         const secondChunk = new Promise((resolve) => { releaseSecondChunk = resolve; });
@@ -334,12 +322,6 @@ def test_follow_on_assistant_restores_history_prefills_without_sending_and_strea
           if (restoredOrder.indexOf("Restored question") > restoredOrder.indexOf("Restored answer")) {
             throw Error("restored messages are out of order");
           }
-
-          await suggestions[1].trigger("click");
-          if (nodes["#assistant-input"].value !== "Expand a priority measure prompt") {
-            throw Error("suggestion did not only prefill the editable input");
-          }
-          if (postCount !== 0) throw Error("suggestion triggered a model request");
 
           nodes["#assistant-input"].value = "Please expand this.";
           const sendPromise = nodes["#assistant-form"].trigger("submit");
@@ -394,12 +376,12 @@ def test_follow_on_assistant_shows_safe_inline_error_and_reenables_send():
           await nodes["#assistant-form"].trigger("submit");
           if (nodes["#assistant-send"].disabled) throw Error("Send stayed disabled after an error");
           const status = nodes["#assistant-status"];
-          if (status.hidden || !status.textContent.includes("could not complete")) {
+          if (status.hidden || !status.textContent.includes("could not be completed")) {
             throw Error("safe inline assistant error was not shown");
           }
           if (status.textContent.includes("<script>")) throw Error("provider error was rendered unsafely");
-          if (!nodes["#assistant-conversation"].textContent.includes("Please clarify this.")) {
-            throw Error("user message was not retained in the conversation");
+          if (nodes["#assistant-input"].value !== "Please clarify this.") {
+            throw Error("failed request was not retained in the input");
           }
         })().catch((error) => { console.error(error); process.exit(1); });
         '''

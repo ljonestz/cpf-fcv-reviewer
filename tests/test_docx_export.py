@@ -15,11 +15,14 @@ from cpf_fcv_reviewer.contracts import (
     DiagnosticMode,
 )
 from cpf_fcv_reviewer.export_docx import (
-    RRA_ALIGNMENT_QUESTION,
-    STRATEGY_ALIGNMENT_QUESTION,
     build_docx,
+    rra_alignment_question,
+    strategy_alignment_question,
 )
 from cpf_fcv_reviewer.registry import load_registry_bundle
+
+RRA_ALIGNMENT_QUESTION = rra_alignment_question("CPF")
+STRATEGY_ALIGNMENT_QUESTION = strategy_alignment_question("CPF")
 
 
 LANGUAGE_MODEL_CAVEAT_TERMS = (
@@ -185,7 +188,7 @@ def test_docx_uses_question_led_overall_read_and_restrained_appendix(make_valid_
     assert "Reproducibility information" not in headings
 
 
-def test_docx_splits_long_readout_and_bolds_each_active_lead_sentence(make_valid_result):
+def test_docx_preserves_authored_paragraph_without_arbitrary_bold(make_valid_result):
     result, evidence = make_valid_result
     long_read = (
         "The first sentence states the main finding. "
@@ -210,15 +213,10 @@ def test_docx_splits_long_readout_and_bolds_each_active_lead_sentence(make_valid
     )
     readout_paragraphs = paragraphs[overall_index + 1 : rra_question_index]
 
-    assert [paragraph.text for paragraph in readout_paragraphs] == [
-        "The first sentence states the main finding. The second sentence explains the evidence. "
-        "The third sentence identifies the consequence. The fourth sentence describes the implication.",
-        "The fifth sentence gives the practical conclusion.",
-    ]
-    assert readout_paragraphs[0].runs[0].text == "The first sentence states the main finding."
-    assert readout_paragraphs[0].runs[0].bold is True
-    assert readout_paragraphs[0].runs[1].bold is not True
-    assert readout_paragraphs[1].runs[0].bold is True
+    assert len(readout_paragraphs) == 1
+    assert readout_paragraphs[0].text == long_read
+    assert not any(run.bold for run in readout_paragraphs[0].runs)
+
 
 
 def test_docx_exports_structured_assessments_with_human_labels_and_evidence(
@@ -456,19 +454,14 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
         styles_xml = ET.fromstring(archive.read("word/styles.xml"))
         numbering_xml = ET.fromstring(archive.read("word/numbering.xml"))
         header_xml = ET.fromstring(archive.read("word/header1.xml"))
-        assert header_xml.find(".//w:shd", ns).attrib[f"{{{w}}}fill"] == "153956"
-        assert header_xml.find(".//w:bottom", ns).attrib[f"{{{w}}}color"] == "13A6A4"
-        assert header_xml.find(".//w:rPr/w:color", ns).attrib[f"{{{w}}}val"] == "FFFFFF"
+        # Project Screener-aligned running header: one light paragraph, cyan
+        # product label, grey rule; no shading, floating objects or text boxes.
+        assert header_xml.find(".//w:shd", ns) is None
+        assert header_xml.find(".//w:bottom", ns).attrib[f"{{{w}}}color"] == "D9DDE3"
+        assert header_xml.find(".//w:rPr/w:color", ns).attrib[f"{{{w}}}val"] == "009FDA"
         assert header_xml.find(".//w:txbxContent", ns) is None
-        header_indent = header_xml.find(".//w:pPr/w:ind", ns)
-        assert header_indent.attrib[f"{{{w}}}left"] == "-1440"
-        assert header_indent.attrib[f"{{{w}}}right"] == "-1440"
-        assert header_indent.attrib[f"{{{w}}}firstLine"] == "1440"
-        header_spacing = header_xml.find(".//w:pPr/w:spacing", ns)
-        assert header_spacing.attrib[f"{{{w}}}before"] == "0"
-        assert header_spacing.attrib[f"{{{w}}}after"] == "0"
-        assert header_spacing.attrib[f"{{{w}}}line"] == "850"
-        assert header_spacing.attrib[f"{{{w}}}lineRule"] == "exact"
+        assert header_xml.find(".//w:tbl", ns) is None
+        assert len(header_xml.findall(".//w:p", ns)) == 1
 
 
     assert document_xml.find(".//w:txbxContent", ns) is None
@@ -476,33 +469,36 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
     assert alignment.attrib[f"{{{w}}}val"] == "left"
     section = document_xml.find(".//w:sectPr", ns)
     header_references = section.findall("w:headerReference", ns)
-    assert [item.attrib[f"{{{w}}}type"] for item in header_references] == ["default"]
+    # Default running header plus the first-page banner; no even-page header.
+    assert sorted(item.attrib[f"{{{w}}}type"] for item in header_references) == [
+        "default", "first",
+    ]
     page_size = section.find("w:pgSz", ns)
     page_margins = section.find("w:pgMar", ns)
     assert page_size.attrib[f"{{{w}}}w"] == "12240"
     assert page_size.attrib[f"{{{w}}}h"] == "15840"
-    assert page_margins.attrib[f"{{{w}}}top"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}right"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}bottom"] == "1440"
-    assert page_margins.attrib[f"{{{w}}}left"] == "1440"
+    assert page_margins.attrib[f"{{{w}}}top"] == "1224"
+    assert page_margins.attrib[f"{{{w}}}right"] == "1296"
+    assert page_margins.attrib[f"{{{w}}}bottom"] == "1152"
+    assert page_margins.attrib[f"{{{w}}}left"] == "1296"
     assert page_margins.attrib[f"{{{w}}}header"] == "0"
-    assert page_margins.attrib[f"{{{w}}}footer"] == "708"
+    assert page_margins.attrib[f"{{{w}}}footer"] == "504"
 
     def style(style_id):
         return styles_xml.find(f".//w:style[@w:styleId='{style_id}']", ns)
 
     normal_spacing = style("Normal").find("w:pPr/w:spacing", ns)
     assert normal_spacing.attrib[f"{{{w}}}after"] == "120"
-    assert normal_spacing.attrib[f"{{{w}}}line"] == "264"
+    assert normal_spacing.attrib[f"{{{w}}}line"] == "276"
     normal_run_properties = style("Normal").find("w:rPr", ns)
     normal_fonts = normal_run_properties.find("w:rFonts", ns)
-    assert normal_fonts.attrib[f"{{{w}}}ascii"] == "Calibri"
-    assert normal_fonts.attrib[f"{{{w}}}hAnsi"] == "Calibri"
-    assert normal_run_properties.find("w:sz", ns).attrib[f"{{{w}}}val"] == "22"
+    assert normal_fonts.attrib[f"{{{w}}}ascii"] == "Arial"
+    assert normal_fonts.attrib[f"{{{w}}}hAnsi"] == "Arial"
+    assert normal_run_properties.find("w:sz", ns).attrib[f"{{{w}}}val"] == "20"
     expected_headings = {
-        "Heading1": ("320", "160", "153956", "32"),
-        "Heading2": ("240", "120", "153956", "26"),
-        "Heading3": ("160", "80", "153956", "24"),
+        "Heading1": ("360", "160", "002244", "30"),
+        "Heading2": ("240", "100", "002244", "22"),
+        "Heading3": ("160", "80", "002244", "21"),
     }
     for style_id, (before, after, color, size) in expected_headings.items():
         heading = style(style_id)
@@ -545,11 +541,12 @@ def test_docx_encodes_standard_business_brief_tokens(make_valid_result):
             for abstract in numbering_xml.findall("w:abstractNum", ns)
             if abstract.find("w:nsid", ns) is not None
             and abstract.find("w:nsid", ns).attrib[f"{{{w}}}val"]
-            in {"C0F00001", "C0F00002"}
+            in {"C0F00001", "C0F00002", "C0F00003"}
         }
     }
     assert set(list_num_ids).issubset(custom_num_ids)
-    assert len(custom_num_ids) == 2
+    # Decimal and bullet lists plus the numbered section headings.
+    assert len(custom_num_ids) == 3
 
 
 def test_docx_core_properties_are_neutral_and_match_result_timestamp(make_valid_result):
@@ -561,8 +558,8 @@ def test_docx_core_properties_are_neutral_and_match_result_timestamp(make_valid_
     expected_timestamp = result.metadata.created_at.astimezone(UTC).replace(
         microsecond=0
     )
-    assert properties.author == "CPF FCV Reviewer"
-    assert properties.last_modified_by == "CPF FCV Reviewer"
+    assert properties.author == "CPF Screener"
+    assert properties.last_modified_by == "CPF Screener"
     assert properties.created == expected_timestamp
     assert properties.modified == expected_timestamp
 
@@ -611,13 +608,11 @@ def test_docx_empty_narrative_collections_have_explicit_empty_states(make_valid_
         ),
     ),
 )
-@pytest.mark.parametrize("summary", (False, True))
 def test_docx_omits_evidence_status_and_reader_limitations(
     make_valid_result,
     tier,
     status,
     limitation,
-    summary,
 ):
     result, evidence = make_valid_result
     metadata = result.metadata.model_copy(
@@ -639,7 +634,6 @@ def test_docx_omits_evidence_status_and_reader_limitations(
                     result,
                     evidence=evidence,
                     hydrated_referrals=(),
-                    summary=summary,
                 )
             )
         ).paragraphs
@@ -720,13 +714,9 @@ def test_export_route_requires_a_completed_traceable_result(make_valid_result):
     with ZipFile(BytesIO(response.data)) as archive:
         assert "word/document.xml" in archive.namelist()
 
-    summary = client.get(f"/api/reviews/{assessment_id}/export.docx?view=summary")
-    assert summary.status_code == 200
-    assert "CPF-FCV-Five-Minute-Readout.docx" in summary.headers["Content-Disposition"]
-    assert Document(BytesIO(summary.data)).paragraphs[0].text == "Five-minute readout"
     assert client.get(f"/api/reviews/{assessment_id}/export.docx?view=unknown").status_code == 400
     app.extensions["session_store"].update(assessment_id, evidence_by_id=None)
-    assert client.get(f"/api/reviews/{assessment_id}/export.docx?view=summary").status_code == 409
+    assert client.get(f"/api/reviews/{assessment_id}/export.docx").status_code == 409
 
 
 def test_background_run_persists_traceable_evidence(make_valid_result):
@@ -761,28 +751,3 @@ def test_docx_labels_current_context_verification():
     assert current_context_chip_label("verified") == "Verified"
     assert current_context_chip_label("partially_verified") == "Partially verified — verify before use"
     assert current_context_chip_label("unverified") == "Unverified — verify before use"
-
-
-def test_five_minute_export_preserves_actions_and_limits_detail(make_valid_result):
-    result, evidence = make_valid_result
-    area = result.priority_areas[0].model_copy(update={
-        "assessment": "First assessment. Second assessment. Extra detail.",
-        "why_it_matters": "Fragility relevance. Extra relevance.",
-        "recommended_action": "First action. Second action. Third action.",
-    })
-    result = result.model_copy(update={"priority_areas": (area,)})
-    document = Document(BytesIO(build_docx(
-        result, evidence=evidence, hydrated_referrals=(), summary=True,
-    )))
-    paragraphs = document.paragraphs
-    text = "\n".join(p.text for p in paragraphs)
-    assert "Five-minute readout" in text
-    assert "First assessment. Second assessment. Fragility relevance." in text
-    assert "Extra detail." not in text
-    assert "Extra relevance." not in text
-    assert "First action. Second action. Third action." in text
-    assert "Basis and important limitations" not in text
-    overview = next(p for p in paragraphs if p.text.startswith("First assessment."))
-    assert not any(run.bold for run in overview.runs)
-    action = next(p for p in paragraphs if "First action." in p.text)
-    assert all(not run.bold for run in action.runs if "First action." in run.text)

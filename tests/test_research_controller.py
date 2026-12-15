@@ -1119,7 +1119,7 @@ def test_exact_budget_stops_calls_but_grades_accumulated_recent_evidence():
     def sleep(seconds):
         now[0] += seconds
 
-    gateway = ScriptedGateway(((claim("c1"),), sufficient_claims()))
+    gateway = ScriptedGateway(((claim("c1"),), ()))
     result = controller(
         gateway,
         total_budget_seconds=1.0,
@@ -1129,7 +1129,7 @@ def test_exact_budget_stops_calls_but_grades_accumulated_recent_evidence():
         jitter=lambda delay: delay,
     ).run(holistic_request(), lambda *_: None)
 
-    assert gateway.calls == 1
+    assert gateway.calls == 2  # one primary attempt plus the single low-yield retry
     assert result.attempts == 1
     assert result.tier is CurrentEvidenceTier.REDUCED
     assert tuple(item.claim_id for item in result.claims) == ("c1",)
@@ -1174,7 +1174,7 @@ def test_recent_evidence_precedes_budget_and_earlier_provider_failure():
         jitter=lambda delay: delay,
     ).run(holistic_request(), lambda *_: None)
 
-    assert gateway.calls == 2
+    assert gateway.calls == 3  # includes the single low-yield retry
     assert result.attempts == 2
     assert result.tier is CurrentEvidenceTier.REDUCED
 
@@ -1246,7 +1246,7 @@ def test_one_primary_current_fcv_source_returns_reduced_without_recovery_chase()
     ).run(holistic_request(), lambda *_: None, allow_document_led=True)
 
     assert result.tier is CurrentEvidenceTier.REDUCED
-    assert primary.calls == 1
+    assert primary.calls == 2  # includes the single low-yield retry
     assert recovery.calls == 0
     assert "one distinct URL" in result.limitation
     assert "one originating publisher" in result.limitation
@@ -1831,9 +1831,9 @@ def test_terminal_research_result_applies_source_finding_and_payload_caps():
         recovery_gateway=ScriptedRecoveryGateway(findings),
     ).run(holistic_request(), lambda *_: None, allow_document_led=True)
 
-    assert len(outcome.claims) <= 6
-    assert len({item.source_url for item in outcome.claims}) <= 3
-    assert sum(len(item.model_dump_json()) for item in outcome.claims) <= 6_000
+    assert len(outcome.claims) <= public_research.MAX_RETAINED_FINDINGS
+    assert len({item.source_url for item in outcome.claims}) <= public_research.MAX_RETAINED_SOURCES
+    assert sum(len(item.model_dump_json()) for item in outcome.claims) <= 12_000
 
 
 def test_terminal_tier_describes_only_evidence_retained_after_caps():
@@ -1985,3 +1985,46 @@ def test_research_prompt_grounds_current_status_to_application_assessment_date()
     assert "event dates distinct from publication dates" in " ".join(prompt.split())
     assert "latest status through the application assessment as-of date" in " ".join(prompt.split())
     assert prompt.count("2026-08-01") == 1
+
+
+def test_low_yield_retry_runs_once_with_broad_query_and_recovers():
+    broad_claims = tuple(current_fcv_claim(f"b{i}") for i in range(1))
+    gateway = ScriptedGateway(((), broad_claims, ()))
+    events = []
+    result = controller(gateway, max_attempts=1).run(
+        holistic_request(), lambda kind, data: events.append((kind, data)),
+        allow_document_led=True,
+    )
+    assert gateway.calls == 2
+    assert "search_scope: broad" not in gateway.prompts[0]
+    assert "search_scope: broad" in gateway.prompts[1]
+    assert result.diagnostics["low_yield_retry"] is True
+    assert result.tier is CurrentEvidenceTier.REDUCED
+
+
+def test_low_yield_retry_never_repeats():
+    gateway = ScriptedGateway(((),))
+    result = controller(gateway, max_attempts=1).run(
+        holistic_request(), lambda *_: None, allow_document_led=True
+    )
+    assert gateway.calls == 2
+    assert result.tier is CurrentEvidenceTier.DOCUMENT_LED
+
+
+def test_diagnostics_persisted_on_result_and_event_for_empty_research():
+    gateway = ScriptedGateway(((),))
+    events = []
+    result = controller(gateway, max_attempts=1).run(
+        holistic_request(), lambda kind, data: events.append((kind, data)),
+        allow_document_led=True,
+    )
+    diagnostics = result.diagnostics
+    assert diagnostics["reason"] == "insufficient_coverage"
+    assert diagnostics["route"] == "research_document_led"
+    assert diagnostics["attempts"] == 1
+    assert diagnostics["counts"]["source_candidates"] == 0
+    assert diagnostics["counts"]["accepted_sources"] == 0
+    sse = [data for kind, data in events if kind == "research_diagnostics"]
+    assert sse and sse[0]["reason"] == "insufficient_coverage"
+    assert sse[0]["route"] == "research_document_led" and "counts" in sse[0]
+    assert "http" not in json.dumps(diagnostics)

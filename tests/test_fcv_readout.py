@@ -71,12 +71,22 @@ def test_readout_payload_is_context_only_and_labelled():
     assert isinstance(payload["key_themes"], list) and len(payload["key_themes"]) == 2
 
 
-def test_readout_caveat_limitation_carries_caveat_synthesis_and_themes():
+def test_readout_caveat_limitation_is_a_verify_list_without_narrative():
     text = readout_caveat_limitation(_readout())
-    assert "ai-generated readout" in text.casefold()
-    assert "no external current sources" in text.casefold()
-    assert "post-coup transition" in text
-    assert "(1)" in text and "(2)" in text
+    assert text.startswith(
+        "Current conditions could not be established from external sources for this run."
+    )
+    assert "Conditions to verify before the meeting:" in text
+    assert "(1) CNRD-led transition and legitimacy questions" in text
+    assert "(2) Localised security incidents" in text
+    assert "post-coup transition" not in text  # synthesis narrative is not printed
+    assert "ai-generated" not in text.casefold()
+
+
+def test_readout_caveat_limitation_caps_themes_at_four():
+    readout = FcvReadout(synthesis="s", key_themes=tuple(f"theme {i}" for i in range(7)))
+    text = readout_caveat_limitation(readout)
+    assert "(4) theme 3" in text and "(5)" not in text
 
 
 def test_review_prompt_documents_readout_fallback():
@@ -108,8 +118,8 @@ def test_preserve_research_limitation_appends_readout_caveat():
     }
     out = _preserve_research_limitation(context)
     joined = " ".join(out.limitations).casefold()
-    assert "ai-generated readout" in joined
-    assert "post-coup transition" in " ".join(out.limitations)
+    assert "conditions to verify before the meeting" in joined
+    assert "localised security incidents" in joined
 
 
 def test_load_prompt_supports_fcv_readout():

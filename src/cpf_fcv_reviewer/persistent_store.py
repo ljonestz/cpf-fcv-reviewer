@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sqlite3
 from collections import deque
 from copy import deepcopy
@@ -49,19 +50,24 @@ class SQLiteSessionStore:
 
     storage_mode = "persistent"
 
-    def __init__(self, path: str | Path, ttl_seconds: int) -> None:
+    def __init__(self, path: str | Path, ttl_seconds: int, *, journal_mode: str | None = None) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive.")
+        raw_mode = (journal_mode or os.environ.get("CPF_SQLITE_JOURNAL_MODE") or "WAL").strip().upper()
+        if raw_mode not in {"WAL", "DELETE", "TRUNCATE", "PERSIST", "MEMORY"}:
+            raise ValueError(f"Unsupported SQLite journal mode: {raw_mode}")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._ttl_seconds = ttl_seconds
+        self._journal_mode = raw_mode
         self._lock = RLock()
         self._next_offsets: dict[str, int] = {}
         self._initialize()
 
     def _connect(self):
         connection = sqlite3.connect(self.path, timeout=30)
-        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=30000")
+        connection.execute(f"PRAGMA journal_mode={self._journal_mode}")
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
 
@@ -208,6 +214,12 @@ class SQLiteSessionStore:
                     _encode({"type": event_type, "data": deepcopy(data)}),
                 ),
             )
+            # Progress events double as a heartbeat so requeue_stale only
+            # reclaims runs whose worker has genuinely stopped.
+            connection.execute(
+                "UPDATE sessions SET updated_at = ? WHERE session_id = ? AND status = 'running'",
+                (now, session_id),
+            )
 
     def read_events(self, session_id: str, after: int = 0) -> tuple[tuple[int, dict], ...]:
         now = self._now()
@@ -344,6 +356,26 @@ class SQLiteSessionStore:
                     (_encode("queued"), session_id),
                 )
             return len(rows)
+
+    def queue_position(self, session_id: str) -> int:
+        """Number of queued reviews ahead of this one; 0 if running or not queued."""
+        now = self._now()
+        with self._lock, self._connect() as connection:
+            self._purge_expired(connection, now)
+            row = connection.execute(
+                "SELECT status, updated_at FROM sessions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone()
+            if row is None or row[0] != "queued":
+                return 0
+            return connection.execute(
+                """
+                SELECT COUNT(*) FROM sessions
+                WHERE status = 'queued'
+                  AND (updated_at < ? OR (updated_at = ? AND session_id < ?))
+                """,
+                (row[1], row[1], session_id),
+            ).fetchone()[0]
 
     def claim_next(self) -> str | None:
         now = self._now()

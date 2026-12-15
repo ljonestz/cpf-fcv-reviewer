@@ -328,9 +328,9 @@ def test_complete_synthetic_local_workflow(fixture_name):
     ]
     authoritative_docx_headings = [
         "Overall assessment",
-        "How well does the CPF respond to the RRA and current FCV dynamics?",
+        "How well does the draft CPF respond to the RRA and current FCV dynamics?",
         "RRA driver-to-response assessment",
-        "How does the CPF contribute to current FCV Strategy priorities?",
+        "How does the draft CPF contribute to current FCV Strategy priorities?",
         "2026-2030 FCV Strategy alignment",
         "Priority areas for strengthening",
     ]

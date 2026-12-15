@@ -121,3 +121,72 @@ def test_sse_replays_events_after_last_event_id_without_consuming_them():
     assert "id: 2" in body
     assert "event: run_complete" in body
     assert store.read_events(assessment_id, after=0)[-1][1]["type"] == "run_complete"
+
+
+def test_sqlite_queue_position_is_fifo_and_zero_once_running(tmp_path):
+    store = SQLiteSessionStore(tmp_path / "reviews.sqlite3", ttl_seconds=60)
+    ids = [store.create({"status": "created"}) for _ in range(3)]
+    for assessment_id in ids:
+        store.update(assessment_id, status="queued")
+
+    assert [store.queue_position(i) for i in ids] == [0, 1, 2]
+    assert store.claim_next() == ids[0]
+    assert [store.queue_position(i) for i in ids] == [0, 0, 1]
+
+
+def test_sqlite_store_is_safe_with_two_claiming_threads(tmp_path):
+    from threading import Thread
+
+    store = SQLiteSessionStore(tmp_path / "reviews.sqlite3", ttl_seconds=60)
+    ids = [store.create({"status": "created"}) for _ in range(20)]
+    for assessment_id in ids:
+        store.update(assessment_id, status="queued")
+    claimed: list[str] = []
+
+    def drain():
+        while (claimed_id := store.claim_next()) is not None:
+            claimed.append(claimed_id)
+
+    threads = [Thread(target=drain) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert sorted(claimed) == sorted(ids)
+
+
+def test_result_and_sse_report_queue_position(tmp_path):
+    app = create_app(
+        {
+            "TESTING": True,
+            "START_BACKGROUND_RUNS": False,
+            "PERSISTENCE_PATH": str(tmp_path / "reviews.sqlite3"),
+        }
+    )
+    store = app.extensions["session_store"]
+    first = store.create({"status": "created"})
+    second = store.create({"status": "created"})
+    store.update(first, status="queued")
+    store.update(second, status="queued")
+    client = app.test_client()
+
+    assert client.get(f"/api/reviews/{first}/result").get_json() == {
+        "status": "queued",
+        "queue_position": 0,
+    }
+    assert client.get(f"/api/reviews/{second}/result").get_json() == {
+        "status": "queued",
+        "queue_position": 1,
+    }
+    store.emit(second, "run_failed", {"error": "review_failed"})
+    body = client.get(f"/api/reviews/{second}/events").get_data(as_text=True)
+    assert "event: queue_position" in body
+    assert '"position": 1' in body
+    assert body.index("event: queue_position") < body.index("event: run_failed")
+
+    store.claim_next()
+    assert client.get(f"/api/reviews/{first}/result").get_json() == {
+        "status": "running",
+        "queue_position": 0,
+    }
